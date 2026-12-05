@@ -110,6 +110,19 @@
 .chips button { border: 1px solid var(--border); background: var(--surface); border-radius: 99px; padding: 0.25rem 0.75rem; font-size: 0.8125rem; font-weight: 700; }
 .chips button.on { border-color: var(--accent); background: var(--accent-soft); }
 .activity select { padding: 0.3125rem 0.5rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 0.8125rem; }
+.act-controls { align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.act-show-read { margin-left: auto; font-size: 0.8125rem; }
+.act-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.5rem; }
+.act-stat {
+  display: grid; gap: 0.125rem; text-align: left; padding: 0.625rem 0.875rem; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--surface); cursor: pointer; transition: border-color 0.15s, background 0.15s;
+}
+.act-stat strong { font-size: 1.5rem; line-height: 1.1; }
+.act-stat span { font-size: 0.8125rem; font-weight: 700; color: var(--muted); }
+.act-stat:hover { border-color: var(--muted); }
+.act-stat.on { border-color: var(--accent); background: var(--accent-soft); }
+.act-stat.ci-failed strong, .act-stat.pr-conflict strong { color: var(--red); }
+.act-stat.ci-passed strong { color: var(--green); }
 .activity-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 .act { padding: 0.625rem 0.875rem; display: grid; gap: 0.25rem; border-left: 3px solid transparent; }
 .act + .act { border-top: 1px solid var(--border); }
