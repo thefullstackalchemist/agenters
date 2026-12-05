@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+// A fake `codex app-server` for tests: the handshake, threads, one turn per message with a streamed reply,
+// a command that needs approval when the message says "run", and rate limits.
+if (process.argv[2] !== "app-server") process.exit(2);
+const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+let n = 0, thread = "thr_new", pending = new Map(), seen = [];
+const note = (method, params) => out({ method, params: { threadId: thread, ...params } });
+let buf = "";
+process.stdin.on("data", (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf("\n")) >= 0) {
+    const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+    if (m.method === undefined && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); continue; }
+    handle(m);
+  }
+});
+const ask = (method, params) => new Promise((r) => { const id = `srv${++n}`; pending.set(id, r); out({ id, method, params }); });
+async function handle(m) {
+  const reply = (result) => out({ id: m.id, result });
+  switch (m.method) {
+    case "initialize": return reply({ userAgent: "fake" });
+    case "initialized": return;
+    case "account/rateLimits/read":
+      return reply({ rateLimits: { primary: { usedPercent: 12.6, windowDurationMins: 300, resetsAt: 1799047248 }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: null }, planType: "plus" } });
+    case "thread/start": seen.push(["start", m.params.sandbox, m.params.approvalPolicy]); return reply({ thread: { id: thread }, model: "gpt-fake" });
+    case "thread/resume": thread = m.params.threadId; seen.push(["resume", m.params.excludeTurns]); return reply({ thread: { id: thread }, model: "gpt-fake" });
+    case "turn/start": {
+      const turn = `turn${++n}`;
+      const text = m.params.input.find((x) => x.type === "text").text;
+      seen.push(["turn", m.params.sandboxPolicy.type, m.params.approvalPolicy]);
+      reply({ turn: { id: turn } });
+      note("turn/started", { turn: { id: turn } });
+      if (text.includes("run")) {
+        const item = { type: "commandExecution", id: "cmd1", command: "touch hello.txt", cwd: "/w", status: "inProgress" };
+        note("item/started", { turnId: turn, item });
+        const r = await ask("item/commandExecution/requestApproval", { threadId: thread, turnId: turn, itemId: "cmd1", command: "touch hello.txt" });
+        const ok = r.decision === "accept";
+        note("item/completed", { turnId: turn, item: { ...item, status: ok ? "completed" : "declined", aggregatedOutput: ok ? "done" : null, exitCode: ok ? 0 : null } });
+      }
+      if (text.includes("wait")) return; // stays open until turn/interrupt
+      note("item/agentMessage/delta", { turnId: turn, itemId: "msg" + n, delta: "Hel" });
+      note("item/agentMessage/delta", { turnId: turn, itemId: "msg" + n, delta: "lo" });
+      note("item/completed", { turnId: turn, item: { type: "agentMessage", id: "msg" + n, text: `Hello (${JSON.stringify(seen)})` } });
+      note("turn/completed", { turn: { id: turn, status: "completed", error: null } });
+      return;
+    }
+    case "turn/interrupt":
+      reply({});
+      note("turn/completed", { turn: { id: m.params.turnId, status: "interrupted", error: null } });
+      return;
+    default: out({ id: m.id, error: { code: -32601, message: "unknown " + m.method } });
+  }
+}

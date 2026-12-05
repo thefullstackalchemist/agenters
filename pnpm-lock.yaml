@@ -24,6 +24,15 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/adapter-codex:
+    dependencies:
+      '@agenters/adapter-claude-code':
+        specifier: workspace:*
+        version: link:../adapter-claude-code
+      '@agenters/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/adapter-cursor:
     dependencies:
       '@agentclientprotocol/sdk':
@@ -69,6 +78,9 @@ importers:
       '@agenters/adapter-claude-code':
         specifier: workspace:*
         version: link:../adapter-claude-code
+      '@agenters/adapter-codex':
+        specifier: workspace:*
+        version: link:../adapter-codex
       '@agenters/adapter-cursor':
         specifier: workspace:*
         version: link:../adapter-cursor

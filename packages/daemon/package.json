@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@agenters/adapter-claude-code": "workspace:*",
+    "@agenters/adapter-codex": "workspace:*",
     "@agenters/adapter-cursor": "workspace:*",
     "@agenters/core": "workspace:*",
     "@langchain/core": "1.4.2",
