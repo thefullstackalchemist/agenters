@@ -1,14 +1,87 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ChatStreamEvent } from "@agenters/core";
 import { codexChat, codexHooks, codexUsage, findCodex, listCodexSessions, normalizeCodexEvent, parseCodexUsage, patchFiles, readCodexTranscript } from "../src/index.js";
 
 const fixtures = path.join(import.meta.dirname, "fixtures");
 const home = path.join(fixtures, "home");
 const oldPath = process.env.PATH;
-afterEach(() => void (process.env.PATH = oldPath));
+const oldHome = process.env.CODEX_HOME;
+// Never the real Codex: a CODEX_HOME without a shared server, unless a test makes one.
+beforeEach(() => void (process.env.CODEX_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "codex-home-"))));
+afterEach(() => {
+  process.env.PATH = oldPath;
+  fs.rmSync(process.env.CODEX_HOME!, { recursive: true, force: true });
+  if (oldHome === undefined) delete process.env.CODEX_HOME;
+  else process.env.CODEX_HOME = oldHome;
+});
+
+/**
+ * A stand-in for Codex's shared server: a WebSocket on $CODEX_HOME/app-server-control/app-server-control.sock,
+ * relaying each text frame to the fake `codex app-server` and its replies back. Records whether anyone spawned
+ * their own server instead (they shouldn't).
+ */
+async function fakeSharedServer(home: string) {
+  const dir = path.join(home, "app-server-control");
+  fs.mkdirSync(dir, { recursive: true });
+  const backend = spawn(path.join(fixtures, "codex"), ["app-server"], { stdio: ["pipe", "pipe", "inherit"] });
+  const clients = new Set<net.Socket>();
+  const sendFrame = (s: net.Socket, text: string) => {
+    const p = Buffer.from(text);
+    const head = p.length < 126 ? Buffer.from([0x81, p.length]) : Buffer.from([0x81, 126, p.length >> 8, p.length & 0xff]);
+    s.write(Buffer.concat([head, p]));
+  };
+  let out = "";
+  backend.stdout.setEncoding("utf8");
+  backend.stdout.on("data", (d: string) => {
+    out += d;
+    let i: number;
+    while ((i = out.indexOf("\n")) >= 0) {
+      const line = out.slice(0, i);
+      out = out.slice(i + 1);
+      for (const c of clients) sendFrame(c, line);
+    }
+  });
+  const server = net.createServer((s) => {
+    let buf = Buffer.alloc(0);
+    let up = false;
+    s.on("data", (d: Buffer) => {
+      buf = Buffer.concat([buf, d]);
+      if (!up) {
+        const end = buf.indexOf("\r\n\r\n");
+        if (end < 0) return;
+        buf = buf.subarray(end + 4);
+        up = true;
+        clients.add(s);
+        s.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+        sendFrame(s, JSON.stringify({ method: "remoteControl/status/changed", params: { status: "disabled" } }));
+      }
+      while (buf.length >= 6) {
+        let len = buf[1]! & 0x7f;
+        let off = 2;
+        if (len === 126) (len = buf.readUInt16BE(2), (off = 4));
+        if (buf.length < off + 4 + len) return;
+        const mask = buf.subarray(off, off + 4);
+        const body = Buffer.from(buf.subarray(off + 4, off + 4 + len).map((b, i) => b ^ mask[i % 4]!));
+        const op = buf[0]! & 0x0f;
+        buf = buf.subarray(off + 4 + len);
+        if (op === 0x1) backend.stdin.write(body.toString() + "\n");
+        if (op === 0x8) s.end();
+      }
+    });
+    s.on("close", () => clients.delete(s));
+    s.on("error", () => {});
+  });
+  // Like Codex: the socket lives at a short path (Unix sockets allow ~104 chars), linked from CODEX_HOME.
+  const short = fs.mkdtempSync("/tmp/cx-");
+  await new Promise<void>((r) => server.listen(path.join(short, "s.sock"), r));
+  fs.symlinkSync(path.join(short, "s.sock"), path.join(dir, "app-server-control.sock"));
+  return { clients, close: () => (server.close(), backend.kill(), fs.rmSync(short, { recursive: true, force: true })) };
+}
 
 describe("Codex hooks", () => {
   it("installs into hooks.json next to the user's own hooks, idempotently, and removes only its own", () => {
@@ -120,6 +193,7 @@ describe("Codex app-server", () => {
     run.interrupt();
     await until(() => turns() === 3);
     expect(events.filter((e) => e.type === "turn_end").pop()).toMatchObject({ ok: true });
+    expect(run.pid).toBeGreaterThan(0); // no shared server: its own
     run.close();
 
     const again = codexChat.start({ cwd: process.cwd(), resumeSessionId: "thr_old", prompt: "hi" });
@@ -129,5 +203,27 @@ describe("Codex app-server", () => {
     expect(ev2.find((e) => e.type === "started")).toMatchObject({ sessionId: "thr_old" });
     expect(JSON.stringify(ev2)).toContain('[\\"resume\\",true]');
     again.close();
+  });
+
+  it("joins Codex's shared server when it's running, so a chat open in a terminal can be continued too", async () => {
+    useFake();
+    const shared = await fakeSharedServer(process.env.CODEX_HOME!);
+    try {
+      const u = await codexUsage.fetch(5000);
+      expect(u.plan).toBe("Plus");
+      const run = codexChat.start({ cwd: process.cwd(), resumeSessionId: "thr_open", prompt: "hi from agenters" });
+      const ev: ChatStreamEvent[] = [];
+      run.on((e) => ev.push(e));
+      for (let i = 0; i < 250 && !ev.some((e) => e.type === "turn_end"); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(ev.find((e) => e.type === "started")).toMatchObject({ sessionId: "thr_open" });
+      expect(ev.find((e) => e.type === "turn_end")).toMatchObject({ ok: true });
+      expect(run.pid).toBeUndefined(); // nothing of its own started
+      expect(shared.clients.size).toBe(1);
+      run.close();
+      for (let i = 0; i < 50 && shared.clients.size; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(shared.clients.size).toBe(0); // left; the shared server stays up for the terminal
+    } finally {
+      shared.close();
+    }
   });
 });

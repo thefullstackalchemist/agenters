@@ -40,7 +40,7 @@ export const codexUsage: UsageCapability = {
   async fetch(timeoutMs = 25_000) {
     const bin = findCodex();
     if (!bin) throw new Error("Codex isn't installed.");
-    const server = new AppServer(bin);
+    const server = await AppServer.open(bin);
     const timer = setTimeout(() => server.close(), timeoutMs);
     try {
       await server.initialize("1");

@@ -76,9 +76,8 @@ export function resultOf(item: Json): { content: string; isError: boolean } {
 
 export class CodexChatRun implements ChatRun {
   sessionId: string | undefined;
-  readonly pid: number | undefined;
   private listeners = new Set<(ev: ChatStreamEvent) => void>();
-  private server: AppServer;
+  private server?: AppServer;
   private ready: Promise<void>;
   private queue: Promise<void> = Promise.resolve();
   private mode: string;
@@ -90,34 +89,38 @@ export class CodexChatRun implements ChatRun {
 
   constructor(bin: string, private opts: ChatStartOptions, version = "1") {
     this.mode = opts.permissionMode && CODEX_MODES.some((m) => m.id === opts.permissionMode) ? opts.permissionMode : "auto";
-    this.server = new AppServer(bin, { cwd: opts.cwd, env: { ...opts.env, AGENTERS_DRIVEN: "1" } });
-    this.pid = this.server.child.pid;
-    this.server.child.stderr.on("data", (c: Buffer) => this.emit({ type: "stderr", text: c.toString("utf8") }));
-    this.server.child.on("exit", (code) => {
-      this.turn?.done({ ok: false, error: "Codex stopped." });
-      this.emit({ type: "exit", code });
-    });
-    this.server.onNotification = (m, p) => this.onNotification(m, p);
-    this.server.onRequest = (m, p) => this.onRequest(m, p);
-    this.ready = this.open(version);
+    this.ready = this.open(bin, version);
     this.ready.catch((e: Error) => this.emit({ type: "turn_end", ok: false, error: `Codex didn't start: ${e.message}` }));
     if (opts.prompt) this.send(opts.prompt, opts.attachments);
   }
 
-  private async open(version: string) {
-    await this.server.initialize(version);
+  /** The process Agenters started for this chat; undefined when it joined Codex's shared server. */
+  get pid() {
+    return this.server?.child?.pid;
+  }
+
+  private async open(bin: string, version: string) {
+    const server = (this.server = await AppServer.open(bin, { cwd: this.opts.cwd, env: { ...this.opts.env, AGENTERS_DRIVEN: "1" } }));
+    server.child?.stderr.on("data", (c: Buffer) => this.emit({ type: "stderr", text: c.toString("utf8") }));
+    server.onClose = () => {
+      this.turn?.done({ ok: false, error: "Codex stopped." });
+      this.emit({ type: "exit", code: server.child?.exitCode ?? null });
+    };
+    server.onNotification = (m, p) => this.onNotification(m, p);
+    server.onRequest = (m, p) => this.onRequest(m, p);
+    await server.initialize(version);
     const { approvalPolicy, sandbox } = modeSettings(this.mode);
     const common = { cwd: this.opts.cwd, approvalPolicy, sandbox, ...(this.opts.model ? { model: this.opts.model } : {}) };
     const res = this.opts.resumeSessionId
-      ? await this.server.request<{ thread: { id: string }; model?: string }>("thread/resume", { threadId: this.opts.resumeSessionId, ...common, excludeTurns: true })
-      : await this.server.request<{ thread: { id: string }; model?: string }>("thread/start", common);
+      ? await this.server!.request<{ thread: { id: string }; model?: string }>("thread/resume", { threadId: this.opts.resumeSessionId, ...common, excludeTurns: true })
+      : await this.server!.request<{ thread: { id: string }; model?: string }>("thread/start", common);
     this.sessionId = res.thread.id;
     this.emit({ type: "started", sessionId: res.thread.id, cwd: this.opts.cwd, model: res.model });
     this.emit({ type: "mode", mode: this.mode });
   }
 
   private onNotification(method: string, p: Json) {
-    if (p.threadId && this.sessionId && p.threadId !== this.sessionId) return; // a subagent's thread
+    if (p.threadId && p.threadId !== this.sessionId) return; // another chat (a subagent's, or the shared server's others)
     const item = p.item as Json | undefined;
     switch (method) {
       case "turn/started":
@@ -164,6 +167,9 @@ export class CodexChatRun implements ChatRun {
 
   /** Codex asks before acting: a command, a file change, or more permissions. Waits for Approve / Deny. */
   private async onRequest(method: string, p: Json): Promise<unknown> {
+    // On the shared server, another chat's question is for whoever has that chat open: never answer it.
+    const thread = p.threadId ?? p.conversationId;
+    if (thread && thread !== this.sessionId) return new Promise(() => {});
     const ask = (tool: string, summary: string, input: unknown) =>
       new Promise<"allow" | "deny">((resolve) => {
         const requestId = crypto.randomUUID();
@@ -218,7 +224,7 @@ export class CodexChatRun implements ChatRun {
           ...attachments.map((a) => ({ type: "image", url: `data:${a.mediaType};base64,${a.data}` })),
           { type: "text", text, text_elements: [] },
         ];
-        const res = await this.server.request<{ turn?: { id?: string } }>("turn/start", { threadId: this.sessionId, input, approvalPolicy, sandboxPolicy });
+        const res = await this.server!.request<{ turn?: { id?: string } }>("turn/start", { threadId: this.sessionId, input, approvalPolicy, sandboxPolicy });
         if (this.turn && !this.turn.id) this.turn.id = res.turn?.id;
         const r = await ended;
         this.emit({ type: "turn_end", ok: r.ok, error: r.error, durationMs: Date.now() - started });
@@ -244,11 +250,14 @@ export class CodexChatRun implements ChatRun {
 
   interrupt() {
     for (const [id, answer] of this.permissions) (answer("deny"), this.permissions.delete(id));
-    if (this.sessionId && this.turn?.id) void this.server.request("turn/interrupt", { threadId: this.sessionId, turnId: this.turn.id }).catch(() => {});
+    if (this.sessionId && this.turn?.id) void this.server!.request("turn/interrupt", { threadId: this.sessionId, turnId: this.turn.id }).catch(() => {});
   }
 
   close() {
-    this.server.close();
+    // Leaving the shared server: stop following this chat there first (the terminal keeps it open).
+    const s = this.server;
+    if (s && !s.child && this.sessionId) void s.request("thread/unsubscribe", { threadId: this.sessionId }).catch(() => {}).finally(() => s.close());
+    else s?.close();
   }
 
   on(listener: (ev: ChatStreamEvent) => void) {
