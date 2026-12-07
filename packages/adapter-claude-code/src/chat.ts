@@ -245,7 +245,13 @@ class ClaudeChatRun implements ChatRun {
         }
         break;
       case "control_response": {
-        const r = o.response as { subtype?: string; request_id?: string; error?: string } | undefined;
+        const r = o.response as { subtype?: string; request_id?: string; error?: string; response?: Record<string, unknown> } | undefined;
+        // get_context_usage: Claude Code's own count (what its /context shows), the most accurate.
+        if (r?.request_id?.startsWith("ctx-") && r.subtype === "success") {
+          const c = r.response ?? {};
+          if (typeof c.totalTokens === "number") this.emit({ type: "usage", usage: { contextTokens: c.totalTokens, contextWindow: typeof c.maxTokens === "number" ? c.maxTokens : undefined } });
+          break;
+        }
         if (!r?.request_id || !this.modeRequests.delete(r.request_id)) break;
         if (r.subtype === "error") this.emit({ type: "mode", error: r.error ?? "Claude Code refused the mode change." });
         break;
@@ -271,7 +277,8 @@ class ClaudeChatRun implements ChatRun {
       case "user": {
         const msg = o.message as { content?: unknown; model?: string; usage?: Record<string, number> } | undefined;
         const blocks = toBlocks(msg?.content);
-        if (o.type === "assistant" && !o.parent_tool_use_id) {
+        // "<synthetic>": a local command's reply (/context, /cost), not a model call: no usage to read.
+        if (o.type === "assistant" && !o.parent_tool_use_id && msg?.model !== "<synthetic>") {
           const u = msg?.usage;
           // What this request sent plus what it wrote: the context the conversation now takes up.
           if (u) this.emit({ type: "usage", usage: { contextTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0), model: msg?.model } });
@@ -289,6 +296,8 @@ class ClaudeChatRun implements ChatRun {
         const models = (o.modelUsage ?? {}) as Record<string, { contextWindow?: number }>;
         const window = (this.lastModel && models[this.lastModel]?.contextWindow) || Math.max(0, ...Object.values(models).map((m) => m.contextWindow ?? 0)) || undefined;
         this.emit({ type: "usage", usage: { contextWindow: window, costUsd: typeof o.total_cost_usd === "number" ? o.total_cost_usd : undefined } });
+        if (this.proc && this.proc.exitCode === null)
+          this.proc.stdin.write(JSON.stringify({ type: "control_request", request_id: `ctx-${crypto.randomUUID()}`, request: { subtype: "get_context_usage" } }) + "\n");
         this.emit({
           type: "turn_end",
           ok: o.is_error !== true && o.subtype === "success",

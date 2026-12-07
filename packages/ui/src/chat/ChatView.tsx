@@ -1,7 +1,7 @@
 import { ShellsButton } from "./Shells";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, type Api, type Approval, type ChatMessage, type ChatTodo, type ChatUsage, type QueuedMessage, type Session } from "../api";
-import { ContextMeter, TodoPanel, shellBlockText, todosFromTranscript, useChatModel } from "./ChatExtras";
+import { ContextMeter, TodoPanel, shellBlockText, splitShellContext, todosFromTranscript, useChatModel } from "./ChatExtras";
 import { useAgents } from "../agents";
 import { Markdown } from "../markdown";
 import { shortPath } from "../format";
@@ -279,7 +279,8 @@ function QueueStrip({ queue, onRemove, onNow }: { queue: QueuedMessage[]; onRemo
         <li key={q.id}>
           <span className="queue-tag">{i === 0 ? "Next" : `Queued ${i + 1}`}</span>
           <span className="queue-text" title={q.text}>
-            {q.text || "(image)"}
+            {splitShellContext(q.text).words || "(image)"}
+            {splitShellContext(q.text).commands.length > 0 && <span className="muted"> + output of {splitShellContext(q.text).commands.map((c) => `!${c}`).join(", ")}</span>}
             {q.images > 0 && q.text && <span className="muted"> · {q.images} image{q.images === 1 ? "" : "s"}</span>}
           </span>
           <button type="button" className="ghost small" onClick={() => onNow(q)} title="Stop the current turn and send this now">

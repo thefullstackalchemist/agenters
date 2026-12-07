@@ -126,3 +126,9 @@ export function shellBlockText(command: string, r?: { stdout: string; stderr: st
   const err = r.stderr + (r.timedOut ? "\n(stopped after 2 minutes)" : r.code ? `\n(exit code ${r.code})` : "");
   return `<bash-input>${command}</bash-input>\n<bash-stdout>${r.stdout.trimEnd()}</bash-stdout><bash-stderr>${err.trim()}</bash-stderr>`;
 }
+
+/** A message's own words, and the "!" commands whose output was sent after them. */
+export function splitShellContext(text: string): { words: string; commands: string[] } {
+  const [words, ...blocks] = text.split(/\n\n(?=<bash-input>)/);
+  return { words: words ?? "", commands: blocks.map((b) => /<bash-input>([\s\S]*?)<\/bash-input>/.exec(b)?.[1]?.trim() ?? "") };
+}

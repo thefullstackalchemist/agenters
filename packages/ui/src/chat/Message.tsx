@@ -4,6 +4,7 @@ import { Markdown } from "../markdown";
 import { clock } from "../format";
 import { parseSpecial, type Special, type ToolResult } from "./model";
 import { Thinking, ToolCard } from "./Steps";
+import { splitShellContext } from "./ChatExtras";
 
 export function Message({ m, results }: { m: ChatMessage; results: Map<string, ToolResult> }) {
   if (m.role === "user") {
@@ -13,8 +14,7 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
     const joined = texts.map((t) => t.text).join("\n");
     const special = !imgs.length ? parseSpecial(joined) : null;
     // A message sent with "!" command outputs after it: the words, then a chip naming the commands.
-    const withShell = !special && /\n\n<bash-input>/.test(joined) ? joined.split(/\n\n(?=<bash-input>)/) : null;
-    const shellCmds = withShell ? withShell.slice(1).map((b) => /<bash-input>([\s\S]*?)<\/bash-input>/.exec(b)?.[1]?.trim() ?? "") : [];
+    const { words, commands: shellCmds } = special ? { words: joined, commands: [] } : splitShellContext(joined);
     if (special === "hide") return null;
     if (special) return <SpecialMessage s={special} ts={m.ts} />;
     // Typed while the agent was working: it reached the agent mid-turn, so it sits inline where it landed.
@@ -33,7 +33,7 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
             {imgs.map((im, i) => (im.src ? <img key={i} src={im.src} alt="attached" /> : <span key={i} className="img-chip">🖼 image</span>))}
           </div>
         )}
-        {texts.length > 0 && <UserText text={withShell ? withShell[0]! : joined} />}
+        {texts.length > 0 && <UserText text={words} />}
         {shellCmds.length > 0 && (
           <span className="cmd-chip" title="Sent with this message">
             + output of {shellCmds.map((c) => `!${c}`).join(", ")}
