@@ -97,6 +97,8 @@ export interface ChatMessage {
   ts?: string;
   blocks: ChatBlock[];
   sidechain?: boolean;
+  /** Typed while the agent was working (reached it mid-turn). */
+  aside?: boolean;
   model?: string;
 }
 

@@ -13,6 +13,15 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
     const special = !imgs.length ? parseSpecial(texts.map((t) => t.text).join("\n")) : null;
     if (special === "hide") return null;
     if (special) return <SpecialMessage s={special} ts={m.ts} />;
+    // Typed while the agent was working: it reached the agent mid-turn, so it sits inline where it landed.
+    if (m.aside)
+      return (
+        <div className="msg aside" title="Sent while the agent was working">
+          <span className="aside-tag">Sent while working</span>
+          <UserText text={texts.map((t) => t.text).join("\n")} />
+          {m.ts && <time className="msg-time">{clock(m.ts)}</time>}
+        </div>
+      );
     return (
       <div className="msg user">
         {imgs.length > 0 && (

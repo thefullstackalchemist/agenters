@@ -187,11 +187,30 @@ function cleanUserText(blocks: ChatBlock[]): ChatBlock[] {
     .filter((b) => b.type !== "text" || b.text.length > 0);
 }
 
+/**
+ * A message the user typed while Claude was working: Claude Code records it as a `queued_command` attachment
+ * (delivered mid-turn), not as a user message. Subagent hand-backs and task notifications use the same
+ * mechanism (origin "peer", commandMode "task-notification", or isMeta) and are not the user's words.
+ */
+export function asideOf(o: Record<string, unknown>): string | undefined {
+  const a = o.type === "attachment" ? (o.attachment as Record<string, unknown> | undefined) : undefined;
+  if (a?.type !== "queued_command" || a.commandMode !== "prompt" || a.isMeta === true) return undefined;
+  const kind = (a.origin as { kind?: string } | undefined)?.kind;
+  if (kind !== undefined && kind !== "human") return undefined;
+  const text = typeof a.prompt === "string" ? a.prompt : toBlocks(a.prompt).flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+  return text.trim() || undefined;
+}
+
 export function readClaudeTranscript(externalSessionId: string, root = projectsDir()): ChatMessage[] | undefined {
   const file = findTranscript(externalSessionId, root);
   if (!file) return undefined;
   const out: ChatMessage[] = [];
   for (const o of parseLines(fs.readFileSync(file, "utf8"))) {
+    const aside = asideOf(o);
+    if (aside) {
+      out.push({ id: String(o.uuid ?? `aside-${out.length}`), role: "user", ts: typeof o.timestamp === "string" ? o.timestamp : undefined, blocks: [{ type: "text", text: aside }], aside: true });
+      continue;
+    }
     if (o.type !== "user" && o.type !== "assistant") continue;
     if (o.isMeta === true) continue;
     const msg = o.message as { role?: string; content?: unknown; id?: string; model?: string } | undefined;
@@ -208,5 +227,7 @@ export function readClaudeTranscript(externalSessionId: string, root = projectsD
       model: o.type === "assistant" ? msg.model : undefined,
     });
   }
-  return out;
+  // A queued message that was also recorded as a regular user message later is shown once, as that message.
+  const typed = new Set(out.filter((m) => m.role === "user" && !m.aside).map((m) => m.blocks.map((b) => (b.type === "text" ? b.text.trim() : "")).join("")));
+  return out.filter((m) => !m.aside || !typed.has((m.blocks[0] as { text: string }).text));
 }

@@ -19,6 +19,8 @@ export interface ChatMessage {
   blocks: ChatBlock[];
   /** True for messages from a subagent / side conversation. */
   sidechain?: boolean;
+  /** A user message sent while the agent was working (it reached the agent mid-turn). */
+  aside?: boolean;
   model?: string;
 }
 
