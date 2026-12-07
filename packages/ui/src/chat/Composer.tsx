@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { stored } from "../storage";
 import type { ChatModeInfo } from "../api";
 import { isImageFile, toAttachment, type ImageAttachment } from "../images";
@@ -35,7 +35,6 @@ export function Composer({
   prefill,
   draftKey,
   mode,
-  extra,
 }: {
   busy: boolean;
   onSend: (t: string, images: ImageAttachment[]) => Promise<void>;
@@ -48,8 +47,6 @@ export function Composer({
   draftKey?: string;
   /** The agent's modes and the current one. Shift+Tab cycles them, as in Claude Code's terminal. */
   mode?: { modes: ChatModeInfo[]; value: string; onChange: (id: string) => void };
-  /** More controls next to the mode (e.g. the chat's running shells). */
-  extra?: ReactNode;
 }) {
   const [text, setText] = useState(() => loadDraft(draftKey).text);
   const [slashActive, setSlashActive] = useState(0);
@@ -202,7 +199,6 @@ export function Composer({
         }}
         aria-label="Message"
       />
-      {extra}
       {mode && mode.modes.length > 1 && <ModePicker {...mode} />}
       {busy && onStop ? (
         <button type="button" className="stop" onClick={onStop} title="Stop the current turn">

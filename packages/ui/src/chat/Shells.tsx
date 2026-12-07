@@ -29,8 +29,8 @@ function usePoll(load: () => void, ms: number, on = true, deps: unknown[] = []) 
 }
 
 /**
- * The chat's running shells, next to the composer's mode: a terminal icon with a count. Hover (or click to
- * pin) for a floating panel listing each shell (command, uptime, ports, CPU, memory) with a live tail of its
+ * The chat's running shells, under the "/" in the chat's top-left corner: a terminal icon with a count. Hover
+ * (or click to pin) for a floating panel listing each shell (command, uptime, ports, CPU, memory) with a live tail of its
  * output and a Stop button. Hidden while the chat has none.
  */
 export function ShellsButton({ api, sessionId }: { api: Api; sessionId: string }) {

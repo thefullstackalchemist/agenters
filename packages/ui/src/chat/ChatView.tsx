@@ -1,5 +1,5 @@
 import { ShellsButton } from "./Shells";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, type Api, type Approval, type ChatMessage, type Session } from "../api";
 import { useAgents } from "../agents";
 import { Markdown } from "../markdown";
@@ -130,6 +130,8 @@ export function ChatView({ api, session, onSessionChange }: Props) {
 
   return (
     <div className="chat" style={{ "--agent-color": brand.color } as CSSProperties}>
+      {/* Under the "/" in the top-left corner: the shells this chat's agent has running. */}
+      <ShellsButton api={api} sessionId={session.id} />
       {(session.canChat || liveInTerminal) && (
         <SlashButton
           items={slash}
@@ -170,7 +172,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
       </div>
 
       {liveInTerminal ? (
-        <TerminalBanner pid={session.live!.pid} confirming={confirmTakeover} onConfirm={setConfirmTakeover} onTakeOver={takeOver} shells={<ShellsButton api={api} sessionId={session.id} />} />
+        <TerminalBanner pid={session.live!.pid} confirming={confirmTakeover} onConfirm={setConfirmTakeover} onTakeOver={takeOver} />
       ) : session.canChat ? (
         <Composer
           busy={busy}
@@ -181,7 +183,6 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           prefill={prefill}
           draftKey={session.id}
           mode={{ modes, value: mode, onChange: changeMode }}
-          extra={<ShellsButton api={api} sessionId={session.id} />}
         />
       ) : (
         <div className="terminal-banner muted">This conversation can't be continued from Agenters.</div>
@@ -191,7 +192,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
 }
 
 /** "This chat is open in a terminal" with the "Continue here" (take over) flow. */
-function TerminalBanner({ pid, confirming, onConfirm, onTakeOver, shells }: { pid: number; confirming: boolean; onConfirm: (v: boolean) => void; onTakeOver: () => void; shells?: ReactNode }) {
+function TerminalBanner({ pid, confirming, onConfirm, onTakeOver }: { pid: number; confirming: boolean; onConfirm: (v: boolean) => void; onTakeOver: () => void }) {
   return (
     <div className="terminal-banner">
       <div>
@@ -208,12 +209,9 @@ function TerminalBanner({ pid, confirming, onConfirm, onTakeOver, shells }: { pi
           </button>
         </div>
       ) : (
-        <div className="banner-actions">
-          {shells}
-          <button className="primary" onClick={() => onConfirm(true)}>
-            Continue here
-          </button>
-        </div>
+        <button className="primary" onClick={() => onConfirm(true)}>
+          Continue here
+        </button>
       )}
     </div>
   );
