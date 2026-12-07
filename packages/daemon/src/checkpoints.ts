@@ -27,6 +27,8 @@ export class Checkpoints {
   constructor(
     private store: Store,
     private log: (m: string) => void = () => {},
+    /** Off: turns don't checkpoint (tests that run chats in a real repo). */
+    private enabled = true,
   ) {}
 
   /** The project's files now, as a tree object (undefined outside git, or if git fails). */
@@ -53,9 +55,14 @@ export class Checkpoints {
     }
   }
 
+  /** The files as a turn starts (undefined when checkpoints are off). */
+  begin(cwd: string | undefined): Promise<Snapshot | undefined> {
+    return this.enabled ? this.snapshot(cwd) : Promise.resolve(undefined);
+  }
+
   /** Mark the start of a turn of this chat: snapshot now, record it. */
   async turnStarted(sessionId: string, cwd: string | undefined): Promise<void> {
-    const snap = await this.snapshot(cwd);
+    const snap = await this.begin(cwd);
     if (snap) this.record(sessionId, snap);
   }
 

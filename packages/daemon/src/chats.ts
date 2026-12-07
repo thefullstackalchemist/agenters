@@ -36,7 +36,7 @@ interface Active {
   off?: () => void;
   cwd: string;
   /** The project's files when a new chat's first turn started, recorded once the chat has an id. */
-  firstCheckpoint?: ReturnType<Checkpoints["snapshot"]>;
+  firstCheckpoint?: ReturnType<Checkpoints["begin"]>;
 }
 
 interface Queued extends QueuedMessage {
@@ -230,7 +230,7 @@ export class ChatManager {
     const active: Active = { runKey: crypto.randomUUID(), agent: opts.agent, rowId: opts.rowId, run, busy: true, lastActivity: Date.now(), abort: new AbortController(), allowTools: new Set(opts.allowTools), allowAll: false, onSession: opts.onSession, queue: [], model: opts.model, effort: opts.effort, usage: {}, todos: [], cwd: opts.cwd };
     // The files before the agent starts on its first message (a new chat gets its id later, from "started").
     if (opts.rowId) void this.checkpoints?.turnStarted(opts.rowId, opts.cwd);
-    else active.firstCheckpoint = this.checkpoints?.snapshot(opts.cwd);
+    else active.firstCheckpoint = this.checkpoints?.begin(opts.cwd);
     this.byKey.set(active.runKey, active);
     this.broadcast("chat", { runKey: active.runKey, sessionId: active.rowId, event: sent });
     active.off = run.on((ev) => this.onEvent(active, ev));

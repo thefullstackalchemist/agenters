@@ -88,7 +88,7 @@ export function createDaemon(opts: DaemonOptions) {
       if (row) broadcast("event", { event: row, session: store.getSession(a.sessionId) });
     }
   });
-  const checkpoints = new Checkpoints(store, log);
+  const checkpoints = new Checkpoints(store, log, process.env.AGENTERS_CHECKPOINTS !== "off");
   const chats = new ChatManager(adapters, store, broadcast, (subject, signal) => approvals.wait(subject, CHAT_PERMISSION_TIMEOUT_SEC, signal), checkpoints);
   const live = new LiveTracker(adapters, () => chats.ownedPids(), log);
   live.watch(LIVE_WATCH_MS, () => clients.size > 0, (list) => broadcast("live", { count: list.length }));
