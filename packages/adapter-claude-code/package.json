@@ -1,6 +1,6 @@
 {
   "name": "@agenters/adapter-claude-code",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Agenters plug-in for Claude Code",
   "license": "MIT",
   "type": "module",
