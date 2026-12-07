@@ -37,12 +37,14 @@ export function TopBar({ api, route, connected }: { api: Api; route: Route; conn
       </form>
       <nav className="top-nav" aria-label="Sections">
         <a href="#/graph" className={`top-icon ${route.name === "graph" ? "on" : ""}`} title="Graph: projects, their chats and subagents" aria-label="Graph">
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M10 10L4 5M10 10l6-5M10 10v6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            <circle cx="10" cy="10" r="2.6" fill="currentColor" />
-            <circle cx="4" cy="5" r="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
-            <circle cx="16" cy="5" r="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
-            <circle cx="10" cy="16.5" r="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <svg viewBox="-6 -6 524 524" aria-hidden="true" fill="currentColor">
+            <path d="M256 256L135 75M256 256L435 45M256 256L45 335M256 256L470 375M256 256L285 460" stroke="currentColor" strokeWidth="30" />
+            <circle cx="256" cy="256" r="105" />
+            <circle cx="135" cy="75" r="44" />
+            <circle cx="435" cy="45" r="44" />
+            <circle cx="45" cy="335" r="44" />
+            <circle cx="470" cy="375" r="44" />
+            <circle cx="285" cy="460" r="44" />
           </svg>
         </a>
         <a href="#/activity" className={route.name === "activity" ? "on" : ""}>
