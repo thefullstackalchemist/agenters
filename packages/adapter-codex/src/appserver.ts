@@ -4,28 +4,12 @@
  * (approvals), answered through `onRequest`. Shapes: `codex app-server generate-ts`.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { platform } from "@agenters/core";
 
 type Json = Record<string, unknown>;
 
-/** The codex binary: on PATH, or where npm and Homebrew put it. */
-export function findCodex(): string | undefined {
-  const candidates = [
-    ...(process.env.PATH ?? "").split(path.delimiter).map((d) => path.join(d, "codex")),
-    "/opt/homebrew/bin/codex",
-    "/usr/local/bin/codex",
-    path.join(os.homedir(), ".local", "bin", "codex"),
-  ];
-  return candidates.find((c) => {
-    try {
-      return fs.statSync(c).isFile();
-    } catch {
-      return false;
-    }
-  });
-}
+/** The codex binary: on PATH or in the usual install places (npm, Homebrew), also on Windows. */
+export const findCodex = (): string | undefined => platform.findExecutable("codex");
 
 export class AppServer {
   readonly child: ChildProcessWithoutNullStreams;
