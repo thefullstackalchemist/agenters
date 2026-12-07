@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ApiError, type Api, type Approval, type ChatMessage, type Session } from "../api";
+import { ApiError, type Api, type Approval, type ChatMessage, type QueuedMessage, type Session } from "../api";
 import { useAgents } from "../agents";
 import { Markdown } from "../markdown";
 import { shortPath } from "../format";
@@ -30,6 +30,8 @@ export function ChatView({ api, session, onSessionChange }: Props) {
   const [stderr, setStderr] = useState("");
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   const [prefill, setPrefill] = useState<{ text: string; n: number } | undefined>();
+  const [queue, setQueue] = useState<QueuedMessage[]>(session.chat?.queue ?? []);
+  useEffect(() => setQueue(session.chat?.queue ?? []), [session.chat?.queue]);
   const bottom = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const slash = useMemo(() => slashItems(agent?.commands, agent?.commandCatalog), [agent]);
@@ -68,7 +70,22 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           const m = ev.message as ChatMessage;
           setLiveMsgs((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
           if (m.role === "assistant" && m.blocks.some((b) => b.type === "text")) setStreamText("");
-        } else if (ev.type === "user_sent") setBusy(true);
+        } else if (ev.type === "user_sent") {
+          setBusy(true);
+          // A queued message just went to the agent: show it in the conversation now.
+          if (typeof ev.queuedId === "string") {
+            const images = Number(ev.images) || 0;
+            const text = `${String(ev.text ?? "")}${images ? `\n\n(${images} image${images === 1 ? "" : "s"})` : ""}`;
+            setLiveMsgs((l) => [...l, { id: `queued-${ev.queuedId}`, role: "user", ts: new Date().toISOString(), blocks: [{ type: "text", text }] }]);
+          }
+        } else if (ev.type === "queue") {
+          setQueue((ev.queue as QueuedMessage[]) ?? []);
+          const dropped = (ev.dropped as string[] | undefined) ?? [];
+          if (dropped.length) {
+            setPrefill({ text: dropped.join("\n\n"), n: Date.now() });
+            setError(`The agent stopped before your queued message${dropped.length === 1 ? " was" : "s were"} sent. ${dropped.length === 1 ? "It's" : "They're"} back in the message box.`);
+          }
+        }
         else if (ev.type === "turn_end" || ev.type === "exit") {
           setBusy(false);
           setStreamText("");
@@ -92,6 +109,14 @@ export function ChatView({ api, session, onSessionChange }: Props) {
   async function send(text: string, images: ImageAttachment[]) {
     setError(null);
     setStderr("");
+    // While the agent works, the message waits in the queue (shown above the message box) until the turn ends.
+    if (busy) {
+      await api.chat({ sessionId: session.id, text, images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })), mode }).catch((e: Error) => {
+        setError(e.message);
+        throw e;
+      });
+      return;
+    }
     const id = `local-${Date.now()}`;
     const local: ChatMessage = {
       id,
@@ -171,6 +196,8 @@ export function ChatView({ api, session, onSessionChange }: Props) {
       {liveInTerminal ? (
         <TerminalBanner pid={session.live!.pid} confirming={confirmTakeover} onConfirm={setConfirmTakeover} onTakeOver={takeOver} />
       ) : session.canChat ? (
+        <>
+        {queue.length > 0 && <QueueStrip queue={queue} onRemove={(q) => api.unqueue(session.id, q.id).catch((e: Error) => setError(e.message))} onNow={(q) => api.sendQueuedNow(session.id, q.id).catch((e: Error) => setError(e.message))} />}
         <Composer
           busy={busy}
           onSend={send}
@@ -181,10 +208,34 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           draftKey={session.id}
           mode={{ modes, value: mode, onChange: changeMode }}
         />
+        </>
       ) : (
         <div className="terminal-banner muted">This conversation can't be continued from Agenters.</div>
       )}
     </div>
+  );
+}
+
+/** Messages sent while the agent works: each waits for the turn to end; drop it, or send it now (stops the turn). */
+function QueueStrip({ queue, onRemove, onNow }: { queue: QueuedMessage[]; onRemove: (q: QueuedMessage) => void; onNow: (q: QueuedMessage) => void }) {
+  return (
+    <ul className="queue-strip" aria-label="Queued messages">
+      {queue.map((q, i) => (
+        <li key={q.id}>
+          <span className="queue-tag">{i === 0 ? "Next" : `Queued ${i + 1}`}</span>
+          <span className="queue-text" title={q.text}>
+            {q.text || "(image)"}
+            {q.images > 0 && q.text && <span className="muted"> · {q.images} image{q.images === 1 ? "" : "s"}</span>}
+          </span>
+          <button type="button" className="ghost small" onClick={() => onNow(q)} title="Stop the current turn and send this now">
+            Send now
+          </button>
+          <button type="button" className="ghost small" onClick={() => onRemove(q)} aria-label="Remove from queue" title="Remove from queue">
+            ✕
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

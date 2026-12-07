@@ -6,7 +6,7 @@ export interface ChatModeInfo {
 }
 
 export type { ConnectionInfo, GitHostKind, GitHostKindInfo, RemoteEvent, RepoRef };
-import type { AgentBrand, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
+import type { AgentAsk, AgentBrand, AskReply, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
 export type { AgentBrand, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
 
 export interface ProviderTest {
@@ -56,7 +56,7 @@ export interface Session {
   scratchpad_dir: string | null;
   origin: "hook" | "history" | "agenters";
   live?: { pid: number; kind: string | null } | null;
-  chat?: { active: boolean; busy: boolean; mode?: string };
+  chat?: { active: boolean; busy: boolean; mode?: string; queue?: QueuedMessage[] };
   canChat?: boolean;
   /** What the session is doing now, computed by the daemon (same everywhere in Agenters). */
   activity: SessionActivity;
@@ -117,6 +117,14 @@ export interface ContextFile {
   modifiedAt: string;
 }
 
+/** A message sent while the agent was busy, waiting for its turn to end. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  images: number;
+  at: string;
+}
+
 export interface Approval {
   id: string;
   sessionId: string;
@@ -127,6 +135,8 @@ export interface Approval {
   expiresAt: string;
   /** Chats Agenters drives can remember an "allow" for the rest of the chat. */
   canRemember?: boolean;
+  /** Answers, a plan approval or a form rather than a yes/no. */
+  ask?: AgentAsk;
 }
 
 export interface AgentInfo {
@@ -233,6 +243,13 @@ export class Api {
   setChatMode(sessionId: string, mode: string) {
     return this.req<{ applied: boolean }>("/api/chat/mode", { method: "POST", body: JSON.stringify({ sessionId, mode }) });
   }
+  /** Drop a message queued while the agent works, or send it now (stops the current turn). */
+  unqueue(id: string, qid: string) {
+    return this.req<{ ok: boolean }>(`/api/chat/${encodeURIComponent(id)}/queue/${encodeURIComponent(qid)}`, { method: "DELETE" });
+  }
+  sendQueuedNow(id: string, qid: string) {
+    return this.req<{ ok: boolean }>(`/api/chat/${encodeURIComponent(id)}/queue/${encodeURIComponent(qid)}/now`, { method: "POST" });
+  }
   interrupt(id: string) {
     return this.req<{ ok: boolean }>(`/api/chat/${encodeURIComponent(id)}/interrupt`, { method: "POST" });
   }
@@ -242,8 +259,8 @@ export class Api {
   approvals(sessionId?: string) {
     return this.req<{ approvals: Approval[] }>(`/api/approvals${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`).then((r) => r.approvals);
   }
-  decide(id: string, decision: "allow" | "deny", scope: "once" | "tool" | "all" = "once") {
-    return this.req<{ ok: boolean }>(`/api/approvals/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ decision, scope }) });
+  decide(id: string, decision: "allow" | "deny", scope: "once" | "tool" | "all" = "once", extra: { reply?: AskReply; message?: string } = {}) {
+    return this.req<{ ok: boolean }>(`/api/approvals/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ decision, scope, ...extra }) });
   }
 
   settings() {

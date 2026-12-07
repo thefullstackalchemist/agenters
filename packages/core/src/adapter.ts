@@ -20,7 +20,7 @@
  */
 import type { AgenterEvent, AgentId, AccessEntry, ApprovalDecision, CollectAccessContext, InstallResult } from "./types.js";
 import type { ChatAttachment, ChatMessage, ChatStreamEvent, ContextFile, HistorySession, LiveProcess } from "./chat.js";
-import type { AgentBrand, UsageInfo } from "@agenters/shared";
+import type { AgentAsk, AgentBrand, AskReply, UsageInfo } from "@agenters/shared";
 
 
 export interface InstallOptions {
@@ -46,8 +46,10 @@ export interface HooksCapability {
   location?(configDir?: string): string;
   /** Convert one raw hook payload into an AgenterEvent. Pure: no IO, never throws. */
   normalize(rawEvent: Record<string, unknown>, receivedAt?: string): AgenterEvent;
-  /** Hook stdout that answers a permission request, or undefined when unsupported. */
-  approvalOutput?(event: AgenterEvent, decision: ApprovalDecision, message?: string): unknown;
+  /** Hook stdout that answers a permission request (with the user's answers, for an `askFor` one), or undefined when unsupported. */
+  approvalOutput?(event: AgenterEvent, decision: ApprovalDecision, message?: string, reply?: AskReply): unknown;
+  /** A permission request that needs answers rather than a yes/no (questions, a plan), as a card. */
+  askFor?(event: AgenterEvent): AgentAsk | undefined;
 }
 
 export interface HistoryCapability {
@@ -86,7 +88,7 @@ export interface ChatRun {
   /** Send a user message. Adapters without image support may ignore `attachments`. */
   send(text: string, attachments?: ChatAttachment[]): void;
   /** Answer a `permission` event. Adapters that never emit one may omit this. */
-  answerPermission?(requestId: string, decision: "allow" | "deny", message?: string): void;
+  answerPermission?(requestId: string, decision: "allow" | "deny", message?: string, reply?: AskReply): void;
   /** Switch the permission mode now, even mid-turn. The result arrives as a `mode` event. */
   setMode?(mode: string): void;
   /** Stop the current turn but keep the session. */

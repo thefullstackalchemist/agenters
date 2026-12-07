@@ -1,3 +1,5 @@
+import type { AgentAsk } from "@agenters/shared";
+
 /**
  * Agent-agnostic conversation model. Transcripts read from disk (history) and live streams (chat)
  * are both converted to these shapes, so the UI renders every agent the same way.
@@ -62,8 +64,11 @@ export type ChatStreamEvent =
   | { type: "started"; sessionId: string; model?: string; cwd?: string; tools?: string[]; slashCommands?: string[]; skills?: string[] }
   | { type: "message"; message: ChatMessage }
   | { type: "delta"; messageId: string; text: string }
-  /** The agent wants to use a tool and needs a yes/no from the user (answer with ChatRun.answerPermission). */
-  | { type: "permission"; requestId: string; tool: string; summary: string; input: unknown }
+  /**
+   * The agent wants to use a tool and needs a yes/no from the user (answer with ChatRun.answerPermission), or,
+   * with `ask`, needs answers, a plan approval or a form filled in (an AskReply goes back with the "allow").
+   */
+  | { type: "permission"; requestId: string; tool: string; summary: string; input: unknown; ask?: AgentAsk }
   | { type: "turn_end"; ok: boolean; error?: string; costUsd?: number; durationMs?: number }
   /** The permission mode now in effect (set by the user, or changed by the agent, e.g. on leaving plan mode); or why a change was refused. */
   | { type: "mode"; mode?: string; error?: string }

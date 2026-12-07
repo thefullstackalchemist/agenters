@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { AgentAdapter, HooksCapability, InstallOptions, InstallResult } from "@agenters/core";
+import type { AgentAdapter, AgenterEvent, HooksCapability, InstallOptions, InstallResult } from "@agenters/core";
 import { PERMISSION_HOOK_TIMEOUT_SEC, agentersPaths, platform } from "@agenters/core";
 import { claudeConfigDir } from "./paths.js";
 import { CLAUDE_HOOK_EVENTS } from "./events.js";
@@ -9,7 +9,7 @@ import { AGENT_ID, normalizeClaudeEvent } from "./normalize.js";
 import { collectClaudeAccess } from "./access.js";
 import { listHistorySessions, readClaudeTranscript } from "./history.js";
 import { listLiveClaude, stopLiveClaude } from "./live.js";
-import { CLAUDE_MODES, claudeChat } from "./chat.js";
+import { CLAUDE_MODES, claudeAsk, claudeChat } from "./chat.js";
 import { claudeContext } from "./context.js";
 import { claudeUsage } from "./usage.js";
 import { CLAUDE_BRAND } from "./brand.js";
@@ -87,16 +87,28 @@ export const claudeHooks: HooksCapability & { settingsPath: typeof settingsPath 
     }
   },
   normalize: normalizeClaudeEvent,
-  approvalOutput(event, decision, message) {
+  approvalOutput(event, decision, message, reply) {
     if (event.type !== "permission.request") return undefined;
+    const input = toolInput(event);
+    // Answers to AskUserQuestion go back in the tool's input, as in a driven chat.
+    const answered = reply?.answers && input ? { updatedInput: { ...input, answers: Object.fromEntries(Object.entries(reply.answers).map(([q, a]) => [q, a.join(", ")])) } } : {};
     return {
       hookSpecificOutput: {
         hookEventName: "PermissionRequest",
-        decision: decision === "allow" ? { behavior: "allow" } : { behavior: "deny", message: message ?? "Denied from Agenters" },
+        decision: decision === "allow" ? { behavior: "allow", ...answered } : { behavior: "deny", message: message ?? "Denied from Agenters" },
       },
     };
   },
+  askFor(event) {
+    const input = event.type === "permission.request" ? toolInput(event) : undefined;
+    return input && event.tool ? claudeAsk(event.tool, input) : undefined;
+  },
 };
+
+function toolInput(event: AgenterEvent): Record<string, unknown> | undefined {
+  const i = (event.payload as Record<string, unknown> | undefined)?.tool_input;
+  return i && typeof i === "object" ? (i as Record<string, unknown>) : undefined;
+}
 
 /** The Claude Code plug-in. */
 export const claudeCodeAdapter: AgentAdapter = {

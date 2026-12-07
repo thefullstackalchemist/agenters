@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { projectDirFor } from "./services/projects.js";
 import { readGitBranch } from "@agenters/core";
-import type { AgentAdapter, ApprovalDecision, ChatAttachment, ChatRun, ChatStreamEvent, Store } from "@agenters/core";
+import type { AgentAdapter, ApprovalDecision, AskReply, ChatAttachment, ChatRun, ChatStreamEvent, Store } from "@agenters/core";
 import type { ApprovalAnswer, ApprovalSubject } from "./approvals.js";
 
 /** Ask the user (Approve / Deny in the UI, tray or island). Resolves undefined on timeout or abort. */
@@ -22,7 +22,25 @@ interface Active {
   /** Permission mode in effect, as the agent last reported it. */
   mode?: string;
   onSession?: (rowId: string | undefined) => void;
+  /** Messages sent while the agent was busy, sent one per turn as each turn ends. */
+  queue: Queued[];
 }
+
+interface Queued extends QueuedMessage {
+  attachments?: ChatAttachment[];
+  mode?: string;
+  allowTools?: string[];
+}
+
+/** A message waiting for the agent to finish its turn (what the UI shows as "queued"). */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  images: number;
+  at: string;
+}
+
+const publicQueue = (q: Queued[]): QueuedMessage[] => q.map(({ id, text, images, at }) => ({ id, text, images, at }));
 
 const IDLE_CLOSE_MS = 15 * 60 * 1000;
 
@@ -61,9 +79,52 @@ export class ChatManager {
     return [...this.byKey.values()].find((a) => a.rowId === rowId);
   }
 
-  status(rowId: string): { active: boolean; busy: boolean; mode?: string } {
+  status(rowId: string): { active: boolean; busy: boolean; mode?: string; queue: QueuedMessage[] } {
     const a = this.find(rowId);
-    return { active: !!a, busy: !!a?.busy, mode: a?.mode };
+    return { active: !!a, busy: !!a?.busy, mode: a?.mode, queue: publicQueue(a?.queue ?? []) };
+  }
+
+  /** Drop a queued message before it's sent. */
+  unqueue(rowId: string, id: string): boolean {
+    const a = this.find(rowId);
+    const i = a ? a.queue.findIndex((q) => q.id === id) : -1;
+    if (!a || i < 0) return false;
+    a.queue.splice(i, 1);
+    this.broadcastQueue(a);
+    return true;
+  }
+
+  /** Send a queued message now: it goes first, and the current turn is stopped so it's sent right away. */
+  sendNow(rowId: string, id: string): boolean {
+    const a = this.find(rowId);
+    const i = a ? a.queue.findIndex((q) => q.id === id) : -1;
+    if (!a || i < 0) return false;
+    a.queue.unshift(...a.queue.splice(i, 1));
+    this.broadcastQueue(a);
+    if (a.busy) a.run.interrupt();
+    else this.dequeue(a);
+    return true;
+  }
+
+  private broadcastQueue(a: Active, dropped?: string[]) {
+    this.broadcast("chat", { runKey: a.runKey, sessionId: a.rowId, event: { type: "queue", queue: publicQueue(a.queue), dropped } });
+  }
+
+  /** Send the next queued message, if any, now that the agent is free. */
+  private dequeue(a: Active) {
+    const next = a.queue.shift();
+    if (!next) return;
+    this.broadcastQueue(a);
+    this.deliver(a, next.text, next);
+  }
+
+  private deliver(a: Active, text: string, opts: { attachments?: ChatAttachment[]; mode?: string; allowTools?: string[]; id?: string }) {
+    for (const t of opts.allowTools ?? []) a.allowTools.add(t);
+    if (opts.mode && opts.mode !== (a.mode ?? "default")) a.run.setMode?.(opts.mode);
+    a.busy = true;
+    a.lastActivity = Date.now();
+    a.run.send(text, opts.attachments);
+    this.broadcast("chat", { runKey: a.runKey, sessionId: a.rowId, event: { type: "user_sent", text, images: opts.attachments?.length ?? 0, queuedId: opts.id } });
   }
 
   /** Switch a running chat's mode now (even mid-turn). False when it isn't running or can't switch. */
@@ -94,12 +155,13 @@ export class ChatManager {
     const sent = { type: "user_sent", text: opts.text, images: opts.attachments?.length ?? 0 };
     const existing = opts.rowId ? this.find(opts.rowId) : undefined;
     if (existing) {
-      for (const t of opts.allowTools ?? []) existing.allowTools.add(t);
-      if (opts.mode && opts.mode !== (existing.mode ?? "default")) existing.run.setMode?.(opts.mode);
-      existing.busy = true;
-      existing.lastActivity = Date.now();
-      existing.run.send(opts.text, opts.attachments);
-      this.broadcast("chat", { runKey: existing.runKey, sessionId: existing.rowId, event: sent });
+      // Busy: hold it until the turn ends, visibly, instead of slipping it into the agent mid-turn.
+      if (existing.busy) {
+        existing.queue.push({ id: crypto.randomUUID(), text: opts.text, images: opts.attachments?.length ?? 0, at: new Date().toISOString(), attachments: opts.attachments, mode: opts.mode, allowTools: opts.allowTools });
+        this.broadcastQueue(existing);
+        return existing.runKey;
+      }
+      this.deliver(existing, opts.text, opts);
       return existing.runKey;
     }
     const adapter = this.adapters.get(opts.agent);
@@ -107,7 +169,7 @@ export class ChatManager {
     const avail = adapter.chat.available();
     if (!avail.ok) throw new Error(avail.reason);
     const run = adapter.chat.start({ cwd: opts.cwd, resumeSessionId: opts.resumeExternalId, prompt: opts.text, attachments: opts.attachments, permissionMode: opts.mode });
-    const active: Active = { runKey: crypto.randomUUID(), agent: opts.agent, rowId: opts.rowId, run, busy: true, lastActivity: Date.now(), abort: new AbortController(), allowTools: new Set(opts.allowTools), allowAll: false, onSession: opts.onSession };
+    const active: Active = { runKey: crypto.randomUUID(), agent: opts.agent, rowId: opts.rowId, run, busy: true, lastActivity: Date.now(), abort: new AbortController(), allowTools: new Set(opts.allowTools), allowAll: false, onSession: opts.onSession, queue: [] };
     this.byKey.set(active.runKey, active);
     this.broadcast("chat", { runKey: active.runKey, sessionId: active.rowId, event: sent });
     run.on((ev) => this.onEvent(active, ev));
@@ -170,13 +232,17 @@ export class ChatManager {
       if (s && s.status !== "ended") this.store.setStatus(a.rowId, ev.type === "exit" ? "ended" : "idle");
     }
     this.broadcast("chat", { runKey: a.runKey, sessionId: a.rowId, event: ev });
+    if (ev.type === "turn_end") this.dequeue(a);
+    // The agent stopped: what was still queued goes back to the user (the UI puts it back in the composer).
+    if (ev.type === "exit" && a.queue.length) this.broadcastQueue(a, a.queue.splice(0).map((q) => q.text));
   }
 
   private async onPermission(a: Active, ev: Extract<ChatStreamEvent, { type: "permission" }>) {
-    const answerRun = (decision: ApprovalDecision, message?: string) => a.run.answerPermission?.(ev.requestId, decision, message);
+    const answerRun = (decision: ApprovalDecision, message?: string, reply?: AskReply) => a.run.answerPermission?.(ev.requestId, decision, message, reply);
     if (!this.askPermission || !a.rowId) return answerRun("deny", "Agenters could not ask for permission.");
     const rowId = a.rowId;
-    if (a.allowAll || a.allowTools.has(ev.tool)) {
+    // Questions, plans and forms always wait for the user: "Allow everything" covers tools, not answers.
+    if (!ev.ask && (a.allowAll || a.allowTools.has(ev.tool))) {
       answerRun("allow");
       const row = this.store.logEvent(rowId, "approval.decision", `Allowed automatically (${a.allowAll ? "everything" : `always allow ${ev.tool}`}): ${ev.summary}`, { auto: true }, ev.tool);
       if (row) this.broadcast("event", { event: row, session: this.store.getSession(rowId) });
@@ -184,11 +250,11 @@ export class ChatManager {
     }
     // The PermissionRequest hook (when installed) records the request in the timeline.
     this.setStatus(rowId, "waiting");
-    const answer = await this.askPermission({ sessionId: rowId, agent: a.agent, tool: ev.tool, summary: ev.summary, canRemember: true }, a.abort.signal);
+    const answer = await this.askPermission({ sessionId: rowId, agent: a.agent, tool: ev.tool, summary: ev.summary, canRemember: !ev.ask, ask: ev.ask }, a.abort.signal);
     if (a.abort.signal.aborted) return;
     if (answer?.decision === "allow" && answer.scope === "all") a.allowAll = true;
     if (answer?.decision === "allow" && answer.scope === "tool") a.allowTools.add(ev.tool);
-    answerRun(answer?.decision ?? "deny", answer ? answer.message : "No answer in Agenters before the request timed out.");
+    answerRun(answer?.decision ?? "deny", answer ? answer.message : "No answer in Agenters before the request timed out.", answer?.reply);
     this.setStatus(rowId, "running");
   }
 

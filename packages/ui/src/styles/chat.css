@@ -206,3 +206,37 @@
 /* A long message's expand/collapse */
 .bubble .fold { display: block; margin-top: 0.375rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 0.78125rem; font-weight: 600; opacity: 0.8; text-decoration: underline; text-underline-offset: 0.1875rem; cursor: pointer; }
 .bubble .fold:hover { opacity: 1; }
+
+/* When the agent asks for answers, a plan approval or a form (chat/AskCard.tsx). */
+.approval.ask { display: grid; gap: 0.75rem; }
+.approval.ask .approval-icon { background: var(--agent-color, var(--accent)); color: #fff; }
+.ask-detail { font-size: 0.8125rem; color: var(--muted); }
+.ask-q { border: 0; margin: 0; padding: 0; display: grid; gap: 0.5rem; min-width: 0; }
+.ask-q legend { padding: 0; font-weight: 700; font-size: 0.875rem; margin-bottom: 0.5rem; }
+.ask-chip { display: inline-block; margin-right: 0.5rem; padding: 0 0.5rem; border-radius: 99px; font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-2); color: var(--muted); vertical-align: 0.0625rem; }
+.ask-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.5rem; }
+.ask-option {
+  display: grid; gap: 0.125rem; text-align: left; padding: 0.5rem 0.75rem; border-radius: 0.625rem; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); transition: border-color 0.15s, background 0.15s;
+}
+.ask-option:hover { border-color: var(--agent-color, var(--accent)); }
+.ask-option.on { border-color: var(--agent-color, var(--accent)); background: color-mix(in srgb, var(--agent-color, var(--accent)) 12%, var(--surface)); }
+.ask-label { font-weight: 700; font-size: 0.8125rem; }
+.ask-desc { font-size: 0.75rem; color: var(--muted); }
+.ask-other, .ask-feedback input, .ask-field input[type="text"], .ask-field input[type="number"], .ask-field select {
+  width: 100%; padding: 0.5rem 0.75rem; border-radius: 0.625rem; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 0.8125rem;
+}
+.ask-plan { max-height: 24rem; overflow: auto; padding: 0.25rem 0.875rem; border-radius: 0.625rem; border: 1px solid var(--border); background: var(--surface); font-size: 0.875rem; }
+.ask-feedback { display: flex; gap: 0.5rem; }
+.ask-field { display: grid; gap: 0.25rem; font-size: 0.8125rem; font-weight: 600; }
+.ask-url { font-family: var(--mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
+
+/* Messages queued while the agent works (ChatView QueueStrip). */
+.queue-strip { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.25rem; }
+.queue-strip li {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.5rem 0.375rem 0.75rem; border-radius: 0.75rem;
+  border: 1px dashed var(--border); background: var(--surface-2); font-size: 0.8125rem;
+}
+.queue-tag { flex: none; font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--agent-color, var(--accent)); }
+.queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-strip .small { font-size: 0.75rem; padding: 0.125rem 0.5rem; }

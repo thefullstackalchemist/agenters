@@ -7,7 +7,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { ChatAttachment, ChatCapability, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent, ScoutRunOptions } from "@agenters/core";
+import type { AgentAsk, AskQuestion, AskReply, ChatAttachment, ChatCapability, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent, ScoutRunOptions } from "@agenters/core";
 import { homeDir, platform } from "@agenters/core";
 import { toBlocks } from "./history.js";
 import { summarizeTool } from "./normalize.js";
@@ -66,6 +66,25 @@ export function scoutArgs(opts: ScoutRunOptions): string[] {
   if (opts.model) args.push("--model", opts.model);
   args.push("--append-system-prompt", opts.instructions);
   return args;
+}
+
+/** Claude's tools that need answers rather than a yes/no: its questions, and a plan to approve. */
+export function claudeAsk(tool: string, input: Record<string, unknown>): AgentAsk | undefined {
+  if (tool === "ExitPlanMode") return { kind: "plan", plan: typeof input.plan === "string" ? input.plan : "" };
+  if (tool !== "AskUserQuestion" || !Array.isArray(input.questions)) return undefined;
+  const questions = (input.questions as Record<string, unknown>[]).flatMap((q): AskQuestion[] =>
+    typeof q.question === "string"
+      ? [{
+          id: q.question,
+          question: q.question,
+          header: typeof q.header === "string" ? q.header : undefined,
+          multiSelect: q.multiSelect === true,
+          allowOther: true, // Claude Code always offers "Other"
+          options: (Array.isArray(q.options) ? (q.options as Record<string, unknown>[]) : []).flatMap((o) => (typeof o.label === "string" ? [{ label: o.label, description: typeof o.description === "string" ? o.description : undefined }] : [])),
+        }]
+      : [],
+  );
+  return questions.length ? { kind: "questions", questions } : undefined;
 }
 
 class ClaudeChatRun implements ChatRun {
@@ -127,13 +146,16 @@ class ClaudeChatRun implements ChatRun {
 
   private permissionInputs = new Map<string, unknown>();
 
-  answerPermission(requestId: string, decision: "allow" | "deny", message?: string): void {
+  answerPermission(requestId: string, decision: "allow" | "deny", message?: string, reply?: AskReply): void {
     if (!this.proc || this.proc.exitCode !== null) return;
-    const input = this.permissionInputs.get(requestId);
+    const input = (this.permissionInputs.get(requestId) ?? {}) as Record<string, unknown>;
     this.permissionInputs.delete(requestId);
-    const response =
-      decision === "allow" ? { behavior: "allow", updatedInput: input ?? {} } : { behavior: "deny", message: message || "The user denied this in Agenters." };
+    // AskUserQuestion takes its answers in the tool input: { answers: { "<question>": "<label>[, <label>…]" } }.
+    const updatedInput = reply?.answers ? { ...input, answers: Object.fromEntries(Object.entries(reply.answers).map(([q, a]) => [q, a.join(", ")])) } : input;
+    const response = decision === "allow" ? { behavior: "allow", updatedInput } : { behavior: "deny", message: message || "The user denied this in Agenters." };
     this.proc.stdin.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response } }) + "\n");
+    // An approved plan leaves plan mode for "default"; the user may have picked another mode to go on in.
+    if (decision === "allow" && reply?.mode && reply.mode !== "default") this.setMode(reply.mode);
   }
 
   private modeRequests = new Set<string>();
@@ -199,7 +221,7 @@ class ClaudeChatRun implements ChatRun {
         const tool = req.tool_name ?? "tool";
         const input = req.input && typeof req.input === "object" ? (req.input as Record<string, unknown>) : {};
         this.permissionInputs.set(o.request_id, input);
-        this.emit({ type: "permission", requestId: o.request_id, tool, summary: summarizeTool(tool, input), input });
+        this.emit({ type: "permission", requestId: o.request_id, tool, summary: summarizeTool(tool, input), input, ask: claudeAsk(tool, input) });
         break;
       }
       case "stream_event": {

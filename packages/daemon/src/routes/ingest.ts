@@ -45,9 +45,9 @@ export function ingestRoutes(r: Router, ctx: DaemonContext) {
     if (!hold) return { ok: true };
     const ac = new AbortController();
     res.on("close", () => ac.abort());
-    const answer = await ctx.approvals.wait(ev, config.approvals.timeoutSec, ac.signal);
+    const answer = await ctx.approvals.wait({ ...ev, ask: adapter.hooks.askFor?.(ev) }, config.approvals.timeoutSec, ac.signal);
     if (res.writableEnded || res.destroyed) return undefined;
-    sendJson(res, 200, { ok: true, hookOutput: answer ? adapter.hooks.approvalOutput!(ev, answer.decision, answer.message) : undefined });
+    sendJson(res, 200, { ok: true, hookOutput: answer ? adapter.hooks.approvalOutput!(ev, answer.decision, answer.message, answer.reply) : undefined });
     return undefined;
   });
 }

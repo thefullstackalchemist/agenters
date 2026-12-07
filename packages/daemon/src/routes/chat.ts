@@ -57,4 +57,7 @@ export function chatRoutes(r: Router, ctx: DaemonContext) {
   });
   r.post("/api/chat/:id/interrupt", ({ params }) => ({ ok: chats.interrupt(params.id!) }));
   r.post("/api/chat/:id/close", ({ params }) => ({ ok: chats.close(params.id!) }));
+  /** Messages queued while the agent works: drop one, or send it now (stops the current turn). */
+  r.delete("/api/chat/:id/queue/:qid", ({ params }) => ({ ok: chats.unqueue(params.id!, params.qid!) }));
+  r.post("/api/chat/:id/queue/:qid/now", ({ params }) => ({ ok: chats.sendNow(params.id!, params.qid!) }));
 }

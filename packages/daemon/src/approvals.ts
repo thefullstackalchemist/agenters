@@ -1,10 +1,12 @@
 import crypto from "node:crypto";
-import type { AgenterEvent, ApprovalDecision } from "@agenters/core";
+import type { AgentAsk, AgenterEvent, ApprovalDecision, AskReply } from "@agenters/core";
 
 /** What an approval is about: a hook event, or a permission request from a chat Agenters drives. */
 export type ApprovalSubject = Pick<AgenterEvent, "sessionId" | "agent" | "tool" | "summary"> & {
   /** True when an "allow" can be remembered for the rest of the chat (chats Agenters drives). */
   canRemember?: boolean;
+  /** Answers, a plan approval or a form, rather than a yes/no. */
+  ask?: AgentAsk;
 };
 
 /** How far an "allow" reaches: this request, this tool for the rest of the chat, or everything in the chat. */
@@ -13,6 +15,7 @@ export interface ApprovalAnswer {
   decision: ApprovalDecision;
   message?: string;
   scope?: ApprovalScope;
+  reply?: AskReply;
 }
 
 export interface PendingApproval {
@@ -24,6 +27,7 @@ export interface PendingApproval {
   createdAt: string;
   expiresAt: string;
   canRemember?: boolean;
+  ask?: AgentAsk;
 }
 
 interface Entry extends PendingApproval {
@@ -53,6 +57,7 @@ export class Approvals {
         tool: event.tool,
         summary: event.summary,
         canRemember: event.canRemember,
+        ask: event.ask,
         createdAt: new Date(now).toISOString(),
         expiresAt: new Date(now + timeoutSec * 1000).toISOString(),
         event,
@@ -69,13 +74,13 @@ export class Approvals {
    * Answer one request. An "allow" with scope "tool" or "all" on a chat Agenters drives also answers that
    * chat's other open requests it covers (Claude often asks for several tools in parallel).
    */
-  decide(id: string, decision: ApprovalDecision, message?: string, scope: ApprovalScope = "once"): PendingApproval | undefined {
+  decide(id: string, decision: ApprovalDecision, message?: string, scope: ApprovalScope = "once", reply?: AskReply): PendingApproval | undefined {
     const e = this.pending.get(id);
     if (!e) return undefined;
-    this.finish(id, { decision, message, scope }, "resolved");
-    if (decision === "allow" && scope !== "once" && e.canRemember)
+    this.finish(id, { decision, message, scope: e.ask ? "once" : scope, reply }, "resolved");
+    if (decision === "allow" && scope !== "once" && e.canRemember && !e.ask)
       for (const other of [...this.pending.values()])
-        if (other.sessionId === e.sessionId && other.canRemember && (scope === "all" || other.tool === e.tool)) this.finish(other.id, { decision, scope }, "resolved");
+        if (other.sessionId === e.sessionId && other.canRemember && !other.ask && (scope === "all" || other.tool === e.tool)) this.finish(other.id, { decision, scope }, "resolved");
     return publicView(e);
   }
 
@@ -95,6 +100,6 @@ export class Approvals {
 }
 
 function publicView(e: PendingApproval): PendingApproval {
-  const { id, sessionId, agent, tool, summary, createdAt, expiresAt, canRemember } = e;
-  return { id, sessionId, agent, tool, summary, createdAt, expiresAt, canRemember };
+  const { id, sessionId, agent, tool, summary, createdAt, expiresAt, canRemember, ask } = e;
+  return { id, sessionId, agent, tool, summary, createdAt, expiresAt, canRemember, ask };
 }

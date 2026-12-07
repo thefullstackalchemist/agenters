@@ -5,7 +5,7 @@
  * needs your yes/no, it asks with a request that waits for the answer.
  */
 import crypto from "node:crypto";
-import type { ChatAttachment, ChatCapability, ChatMessage, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent } from "@agenters/core";
+import type { AgentAsk, AskField, AskReply, ChatAttachment, ChatCapability, ChatMessage, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent } from "@agenters/core";
 import { AppServer, findCodex } from "./appserver.js";
 
 type Json = Record<string, unknown>;
@@ -83,7 +83,7 @@ export class CodexChatRun implements ChatRun {
   private mode: string;
   /** The turn in progress, and how to end the wait for it. */
   private turn?: { id?: string; started: number; done: (ev: { ok: boolean; error?: string }) => void };
-  private permissions = new Map<string, (decision: "allow" | "deny") => void>();
+  private permissions = new Map<string, (decision: "allow" | "deny", reply?: AskReply) => void>();
   /** The reply being streamed, per item id (its text so far). */
   private replies = new Map<string, string>();
 
@@ -170,11 +170,12 @@ export class CodexChatRun implements ChatRun {
     // On the shared server, another chat's question is for whoever has that chat open: never answer it.
     const thread = p.threadId ?? p.conversationId;
     if (thread && thread !== this.sessionId) return new Promise(() => {});
-    const ask = (tool: string, summary: string, input: unknown) =>
-      new Promise<"allow" | "deny">((resolve) => {
+    const ask = (tool: string, summary: string, input: unknown) => askFull(tool, summary, input).then((a) => a.decision);
+    const askFull = (tool: string, summary: string, input: unknown, card?: AgentAsk) =>
+      new Promise<{ decision: "allow" | "deny"; reply?: AskReply }>((resolve) => {
         const requestId = crypto.randomUUID();
-        this.permissions.set(requestId, resolve);
-        this.emit({ type: "permission", requestId, tool, summary, input });
+        this.permissions.set(requestId, (decision, reply) => resolve({ decision, reply }));
+        this.emit({ type: "permission", requestId, tool, summary, input, ask: card });
       });
     switch (method) {
       case "item/commandExecution/requestApproval": {
@@ -199,10 +200,20 @@ export class CodexChatRun implements ChatRun {
         const d = await ask("Edit", str(p.reason) ?? "Change files", { files: Object.keys((p.fileChanges as Json) ?? {}) });
         return { decision: d === "allow" ? "approved" : { denied: { rejection: "Denied from Agenters" } } };
       }
-      case "item/tool/requestUserInput":
-        return { answers: {} };
-      case "mcpServer/elicitation/request":
-        return { action: "decline", content: null, _meta: null };
+      case "item/tool/requestUserInput": {
+        const card = codexQuestions(p);
+        if (!card) return { answers: {} };
+        const a = await askFull("Question", card.questions[0]!.question, p.questions, card);
+        const answers = a.decision === "allow" ? a.reply?.answers ?? {} : {};
+        return { answers: Object.fromEntries(Object.entries(answers).map(([id, list]) => [id, { answers: list }])) };
+      }
+      case "mcpServer/elicitation/request": {
+        const card = elicitationAsk(p);
+        if (!card) return { action: "decline", content: null, _meta: null };
+        const a = await askFull(`MCP: ${str(p.serverName) ?? "server"}`, card.message, p, card);
+        if (a.decision !== "allow") return { action: "decline", content: null, _meta: null };
+        return { action: "accept", content: card.kind === "form" ? (a.reply?.values ?? {}) : null, _meta: null };
+      }
       default:
         throw new Error(`${method} isn't supported by Agenters`);
     }
@@ -236,8 +247,8 @@ export class CodexChatRun implements ChatRun {
     });
   }
 
-  answerPermission(requestId: string, decision: "allow" | "deny") {
-    this.permissions.get(requestId)?.(decision);
+  answerPermission(requestId: string, decision: "allow" | "deny", _message?: string, reply?: AskReply) {
+    this.permissions.get(requestId)?.(decision, reply);
     this.permissions.delete(requestId);
   }
 
@@ -282,3 +293,44 @@ export const codexChat: ChatCapability = {
     return new CodexChatRun(bin, opts);
   },
 };
+
+/** Codex's request_user_input: questions with options (or free text, or a secret). */
+export function codexQuestions(p: Json): Extract<AgentAsk, { kind: "questions" }> | undefined {
+  const qs = Array.isArray(p.questions) ? (p.questions as Json[]) : [];
+  const questions = qs.flatMap((q) =>
+    typeof q.id === "string" && typeof q.question === "string"
+      ? [{
+          id: q.id,
+          question: q.question,
+          header: str(q.header),
+          allowOther: q.isOther === true || !Array.isArray(q.options),
+          secret: q.isSecret === true,
+          options: (Array.isArray(q.options) ? (q.options as Json[]) : []).flatMap((o) => (typeof o.label === "string" ? [{ label: o.label, description: str(o.description) }] : [])),
+        }]
+      : [],
+  );
+  return questions.length ? { kind: "questions", questions } : undefined;
+}
+
+/** An MCP server's elicitation: a flat form (MCP's requestedSchema) or a URL to visit. */
+export function elicitationAsk(p: Json): Extract<AgentAsk, { kind: "form" | "url" }> | undefined {
+  const source = str(p.serverName);
+  const message = str(p.message) ?? "The server needs some input.";
+  if (p.mode === "url" && typeof p.url === "string") return { kind: "url", source, message, url: p.url };
+  const schema = p.requestedSchema as Json | undefined;
+  const props = schema && typeof schema.properties === "object" ? (schema.properties as Record<string, Json>) : undefined;
+  if (!props) return undefined;
+  const required = new Set(Array.isArray(schema!.required) ? (schema!.required as string[]) : []);
+  const fields = Object.entries(props).map(([key, s]): AskField => {
+    const base = { key, label: str(s.title) ?? key, description: str(s.description), required: required.has(key), default: s.default as AskField["default"] };
+    const opts = (list: Json[] | undefined) => list?.map((o) => ({ value: String(o.const), label: str(o.title) ?? String(o.const) }));
+    const items = s.items as Json | undefined;
+    if (s.type === "array") return { ...base, kind: "choices", options: opts(items?.anyOf as Json[]) ?? (items?.enum as string[] | undefined)?.map((v) => ({ value: v, label: v })) ?? [] };
+    if (Array.isArray(s.oneOf)) return { ...base, kind: "choice", options: opts(s.oneOf as Json[]) };
+    if (Array.isArray(s.enum)) return { ...base, kind: "choice", options: (s.enum as string[]).map((v, i) => ({ value: v, label: (s.enumNames as string[] | undefined)?.[i] ?? v })) };
+    if (s.type === "boolean") return { ...base, kind: "boolean" };
+    if (s.type === "number" || s.type === "integer") return { ...base, kind: "number" };
+    return { ...base, kind: "text" };
+  });
+  return { kind: "form", source, message, fields };
+}
