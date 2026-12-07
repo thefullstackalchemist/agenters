@@ -3,6 +3,8 @@
 .top-nav a { padding: 0.3125rem 0.625rem; border-radius: 0.5rem; color: var(--muted); font-weight: 800; font-size: 0.8125rem; text-decoration: none; }
 .top-nav a:hover { color: var(--text); background: var(--surface-2); }
 .top-nav a.on { color: var(--text); background: var(--surface-2); }
+.top-nav a.top-icon { display: inline-grid; place-items: center; }
+.top-nav a.top-icon svg { width: 1.125rem; height: 1.125rem; display: block; }
 
 .settings, .scouts, .scout-setup { max-width: 47.5rem; display: grid; gap: 0.875rem; align-content: start; }
 .settings h1, .scouts h1, .scout-setup h1 { font-size: 1.375rem; margin: 0; }
