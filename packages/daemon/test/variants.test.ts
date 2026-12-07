@@ -18,7 +18,7 @@ function fakeChat() {
   return { adapter, starts, endTurn: () => emit({ type: "turn_end", ok: true }) };
 }
 
-describe("variants", () => {
+describe("variants", { timeout: 20_000 }, () => { // real git clones: slow when the whole suite runs at once
   let daemon: Daemon;
   afterEach(() => daemon?.close());
 
