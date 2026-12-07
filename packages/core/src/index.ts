@@ -7,6 +7,7 @@ export * from "./git.js";
 export * from "./json-file.js";
 export * from "./store.js";
 export * from "./chat.js";
+export * from "./shells.js";
 export * from "@agenters/shared";
 export * as platform from "./platform/index.js";
 export { homeDir, claudeManagedSettingsPath, type SecretStore } from "./platform/index.js";

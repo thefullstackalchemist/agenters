@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ShellsButton } from "./Shells";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError, type Api, type Approval, type ChatMessage, type Session } from "../api";
 import { useAgents } from "../agents";
 import { Markdown } from "../markdown";
@@ -169,7 +170,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
       </div>
 
       {liveInTerminal ? (
-        <TerminalBanner pid={session.live!.pid} confirming={confirmTakeover} onConfirm={setConfirmTakeover} onTakeOver={takeOver} />
+        <TerminalBanner pid={session.live!.pid} confirming={confirmTakeover} onConfirm={setConfirmTakeover} onTakeOver={takeOver} shells={<ShellsButton api={api} sessionId={session.id} />} />
       ) : session.canChat ? (
         <Composer
           busy={busy}
@@ -180,6 +181,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           prefill={prefill}
           draftKey={session.id}
           mode={{ modes, value: mode, onChange: changeMode }}
+          extra={<ShellsButton api={api} sessionId={session.id} />}
         />
       ) : (
         <div className="terminal-banner muted">This conversation can't be continued from Agenters.</div>
@@ -189,7 +191,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
 }
 
 /** "This chat is open in a terminal" with the "Continue here" (take over) flow. */
-function TerminalBanner({ pid, confirming, onConfirm, onTakeOver }: { pid: number; confirming: boolean; onConfirm: (v: boolean) => void; onTakeOver: () => void }) {
+function TerminalBanner({ pid, confirming, onConfirm, onTakeOver, shells }: { pid: number; confirming: boolean; onConfirm: (v: boolean) => void; onTakeOver: () => void; shells?: ReactNode }) {
   return (
     <div className="terminal-banner">
       <div>
@@ -206,9 +208,12 @@ function TerminalBanner({ pid, confirming, onConfirm, onTakeOver }: { pid: numbe
           </button>
         </div>
       ) : (
-        <button className="primary" onClick={() => onConfirm(true)}>
-          Continue here
-        </button>
+        <div className="banner-actions">
+          {shells}
+          <button className="primary" onClick={() => onConfirm(true)}>
+            Continue here
+          </button>
+        </div>
       )}
     </div>
   );

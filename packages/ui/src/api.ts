@@ -6,8 +6,8 @@ export interface ChatModeInfo {
 }
 
 export type { ConnectionInfo, GitHostKind, GitHostKindInfo, RemoteEvent, RepoRef };
-import type { AgentBrand, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
-export type { AgentBrand, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
+import type { AgentBrand, AgentShell, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
+export type { AgentBrand, AgentShell, ChatShells, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
 
 export interface ProviderTest {
   ok: boolean;
@@ -417,6 +417,20 @@ export class Api {
   }
   session(id: string) {
     return this.req<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`);
+  }
+  /** The shells a chat's agent has running (dev servers, watchers, …). */
+  shells(id: string) {
+    return this.req<{ shells: AgentShell[] }>(`/api/sessions/${encodeURIComponent(id)}/shells`).then((r) => r.shells);
+  }
+  /** Every live chat's running shells. */
+  allShells() {
+    return this.req<{ chats: ChatShells[] }>("/api/shells").then((r) => r.chats);
+  }
+  shellTail(id: string, pid: number, bytes = 16_000) {
+    return this.req<{ text: string | null; size: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/tail?bytes=${bytes}`);
+  }
+  stopShell(id: string, pid: number) {
+    return this.req<{ ok: boolean; stopped: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/stop`, { method: "POST" });
   }
   events(id: string, includeSubagents: boolean) {
     return this.req<{ events: AgentEvent[] }>(`/api/sessions/${encodeURIComponent(id)}/events?includeSubagents=${includeSubagents ? 1 : 0}`).then((r) => r.events);
