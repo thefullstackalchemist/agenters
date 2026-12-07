@@ -3,7 +3,7 @@
  * their brands, sessions with an agent running, pending approvals, plan usage. Refreshed from the API
  * when the event stream says something changed; no periodic polling of the session list.
  */
-import { baseName, fallbackBrand, type AgentBrand, type DesktopState, type RunningSession, type SessionActivity, type UsageState } from "@agenters/shared";
+import { ASK_TITLE, baseName, fallbackBrand, type AgentBrand, type DesktopState, type RunningSession, type SessionActivity, type UsageState } from "@agenters/shared";
 import type { DaemonClient } from "./daemon-client.js";
 
 export interface PendingApproval {
@@ -12,6 +12,7 @@ export interface PendingApproval {
   agent: string;
   summary: string;
   tool?: string;
+  ask?: { kind: "questions" | "plan" | "form" | "url" };
 }
 interface AgentRow {
   id: string;
@@ -53,9 +54,10 @@ export class DesktopModel {
           id: p.id,
           sessionId: p.sessionId,
           agent: p.agent,
-          title: `${s?.name ?? this.agentName(p.agent)} wants permission`,
+          title: `${s?.name ?? this.agentName(p.agent)} ${p.ask ? ASK_TITLE[p.ask.kind] : "wants permission"}`,
           detail: stripPermissionPrefix(p.summary),
           project: s?.project ?? "",
+          asks: p.ask?.kind,
         };
       }),
       usage: this.usage,

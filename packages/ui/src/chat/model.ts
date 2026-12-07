@@ -80,7 +80,13 @@ export function toItems(messages: ChatMessage[]): Item[] {
 }
 
 // Messages the agent's CLI writes for things typed in the terminal: `!` shell commands and `/` commands.
-export type Special = { kind: "shell"; command?: string; stdout?: string; stderr?: string } | { kind: "command"; name: string; args?: string; output?: string };
+export type Special =
+  | { kind: "shell"; command?: string; stdout?: string; stderr?: string }
+  | { kind: "command"; name: string; args?: string; output?: string }
+  /** Written by the agent's harness, not typed by the user: a background task's status, a compaction summary. */
+  | { kind: "notice"; label: string; summary?: string; detail?: string };
+
+const COMPACT_SUMMARY = "This session is being continued from a previous conversation";
 
 const tag = (text: string, name: string) => text.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1];
 // eslint-disable-next-line no-control-regex
@@ -88,7 +94,12 @@ export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m|\[[0-9;]*m(?=\
 
 export function parseSpecial(text: string): Special | "hide" | null {
   const t = text.trim();
+  if (t.startsWith(COMPACT_SUMMARY)) return { kind: "notice", label: "Conversation compacted", summary: "Earlier messages were summarized to free up context.", detail: t };
   if (!t.startsWith("<")) return null;
+  if (t.startsWith("<task-notification>")) {
+    const status = tag(t, "status")?.trim();
+    return { kind: "notice", label: `Background task${status ? ` ${status}` : ""}`, summary: tag(t, "summary")?.trim(), detail: [tag(t, "note"), tag(t, "result")].filter(Boolean).join("\n\n").trim() || undefined };
+  }
   if (/^<local-command-caveat>[\s\S]*<\/local-command-caveat>$/.test(t)) return "hide";
   const command = tag(t, "bash-input");
   const stdout = tag(t, "bash-stdout");

@@ -6,8 +6,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import type { ChatAttachment, ChatCapability, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent, ScoutRunOptions } from "@agenters/core";
+import type { AgentAsk, AskQuestion, AskReply, ChatAttachment, ChatModel, ChatTodo, ChatCapability, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent, ScoutRunOptions } from "@agenters/core";
 import { homeDir, platform } from "@agenters/core";
 import { toBlocks } from "./history.js";
 import { summarizeTool } from "./normalize.js";
@@ -27,7 +28,8 @@ function chatArgs(opts: ChatStartOptions): string[] {
   // the Agent SDK uses; it isn't documented for direct use, so the parsing below is defensive.
   const args = [...STREAM_ARGS, "--permission-prompt-tool", "stdio"];
   if (opts.resumeSessionId) args.push("--resume", opts.resumeSessionId);
-  if (opts.model) args.push("--model", opts.model);
+  if (opts.model && opts.model !== "default") args.push("--model", opts.model);
+  if (opts.effort) args.push("--effort", opts.effort);
   if (opts.permissionMode && opts.permissionMode !== "default") args.push("--permission-mode", opts.permissionMode);
   return args;
 }
@@ -42,6 +44,73 @@ export const CLAUDE_MODES: ChatMode[] = [
   { id: "plan", label: "Plan", description: "Reads and plans only; changes nothing until you approve the plan." },
   { id: "auto", label: "Auto", description: "Claude Code approves safe actions itself and asks about risky ones." },
 ];
+
+/** Claude Code's model aliases (`claude --help`, v2.1), each following the latest of its family: the fallback list. */
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+export const CLAUDE_MODELS: ChatModel[] = [
+  { id: "default", label: "Default", description: "Your plan's default model." },
+  { id: "fable", label: "Fable", description: "The most capable model.", efforts: EFFORTS },
+  { id: "opus", label: "Opus", description: "Strong all-round, for complex work.", efforts: EFFORTS },
+  { id: "sonnet", label: "Sonnet", description: "Fast and capable.", efforts: EFFORTS },
+  { id: "haiku", label: "Haiku", description: "Fastest, for simple tasks." },
+];
+
+let modelCache: { at: number; models: Promise<ChatModel[]> } | undefined;
+
+/**
+ * The models Claude Code offers this account, as its /model picker lists them (aliases first, then "More
+ * models" such as older versions). Asked of a throwaway `claude` with the stream-json `initialize` request:
+ * no prompt, nothing saved, no user settings (so no hooks fire). Cached 10 minutes; the aliases if it fails.
+ */
+export function listClaudeModels(timeoutMs = 20_000): Promise<ChatModel[]> {
+  if (modelCache && Date.now() - modelCache.at < 10 * 60_000) return modelCache.models;
+  const models = askClaudeModels(timeoutMs).then((m) => (m.length ? m : (modelCache = undefined, CLAUDE_MODELS)));
+  modelCache = { at: Date.now(), models };
+  return models;
+}
+
+function askClaudeModels(timeoutMs: number): Promise<ChatModel[]> {
+  const bin = findClaude();
+  if (!bin) return Promise.resolve([]);
+  return new Promise((resolve) => {
+    const child = spawn(bin, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", ""], {
+      cwd: os.tmpdir(),
+      env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    const done = (m: ChatModel[]) => (clearTimeout(timer), child.kill(), resolve(m));
+    const timer = setTimeout(() => done([]), timeoutMs);
+    child.on("error", () => done([]));
+    child.on("exit", () => done([]));
+    let buf = "";
+    child.stdout.on("data", (d: Buffer) => {
+      buf += d.toString("utf8");
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        try {
+          const o = JSON.parse(line) as { type?: string; response?: { request_id?: string; response?: { models?: unknown } } };
+          if (o.type === "control_response" && o.response?.request_id === "models") done(claudeModelsFrom(o.response.response?.models));
+        } catch {
+          /* not JSON */
+        }
+      }
+    });
+    child.stdin.write(JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } }) + "\n");
+  });
+}
+
+/** The `models` of Claude Code's initialize response as ChatModels. */
+export function claudeModelsFrom(raw: unknown): ChatModel[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((m: Record<string, unknown>) => {
+    if (typeof m?.value !== "string" || typeof m.displayName !== "string") return [];
+    const efforts = m.supportsEffort === true && Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels.filter((e): e is string => typeof e === "string") : undefined;
+    return [{ id: m.value, label: m.displayName, description: typeof m.description === "string" ? m.description : undefined, efforts: efforts?.length ? efforts : undefined, more: m.overflow === true || undefined }];
+  });
+}
 
 /** Built-in tools a scout gets: read and search files, nothing else. */
 export const SCOUT_TOOLS = ["Read", "Grep", "Glob"];
@@ -68,6 +137,33 @@ export function scoutArgs(opts: ScoutRunOptions): string[] {
   return args;
 }
 
+/** TodoWrite's list ({ todos: [{ content, status }] }). */
+export function todosOf(input: unknown): ChatTodo[] {
+  const list = (input as { todos?: unknown } | undefined)?.todos;
+  return (Array.isArray(list) ? (list as Record<string, unknown>[]) : []).flatMap((t) =>
+    typeof t.content === "string" ? [{ text: t.content, status: t.status === "completed" || t.status === "in_progress" ? t.status : "pending" } as ChatTodo] : [],
+  );
+}
+
+/** Claude's tools that need answers rather than a yes/no: its questions, and a plan to approve. */
+export function claudeAsk(tool: string, input: Record<string, unknown>): AgentAsk | undefined {
+  if (tool === "ExitPlanMode") return { kind: "plan", plan: typeof input.plan === "string" ? input.plan : "" };
+  if (tool !== "AskUserQuestion" || !Array.isArray(input.questions)) return undefined;
+  const questions = (input.questions as Record<string, unknown>[]).flatMap((q): AskQuestion[] =>
+    typeof q.question === "string"
+      ? [{
+          id: q.question,
+          question: q.question,
+          header: typeof q.header === "string" ? q.header : undefined,
+          multiSelect: q.multiSelect === true,
+          allowOther: true, // Claude Code always offers "Other"
+          options: (Array.isArray(q.options) ? (q.options as Record<string, unknown>[]) : []).flatMap((o) => (typeof o.label === "string" ? [{ label: o.label, description: typeof o.description === "string" ? o.description : undefined }] : [])),
+        }]
+      : [],
+  );
+  return questions.length ? { kind: "questions", questions } : undefined;
+}
+
 class ClaudeChatRun implements ChatRun {
   sessionId: string | undefined;
   private proc: ChildProcessWithoutNullStreams | undefined;
@@ -78,6 +174,7 @@ class ClaudeChatRun implements ChatRun {
 
   constructor(bin: string, opts: ChatStartOptions, args: string[] = chatArgs(opts)) {
     this.sessionId = opts.resumeSessionId;
+    this.effort = opts.effort;
     const env: NodeJS.ProcessEnv = { ...process.env, ...opts.env, AGENTERS_DRIVEN: "1" };
     delete env.ELECTRON_RUN_AS_NODE; // the desktop app's runtime flag must not leak into Claude Code
     delete env.AGENTERS_UI_DIR; // daemon-internal settings; the agent and its tools don't need them
@@ -127,13 +224,31 @@ class ClaudeChatRun implements ChatRun {
 
   private permissionInputs = new Map<string, unknown>();
 
-  answerPermission(requestId: string, decision: "allow" | "deny", message?: string): void {
+  answerPermission(requestId: string, decision: "allow" | "deny", message?: string, reply?: AskReply): void {
     if (!this.proc || this.proc.exitCode !== null) return;
-    const input = this.permissionInputs.get(requestId);
+    const input = (this.permissionInputs.get(requestId) ?? {}) as Record<string, unknown>;
     this.permissionInputs.delete(requestId);
-    const response =
-      decision === "allow" ? { behavior: "allow", updatedInput: input ?? {} } : { behavior: "deny", message: message || "The user denied this in Agenters." };
+    // AskUserQuestion takes its answers in the tool input: { answers: { "<question>": "<label>[, <label>…]" } }.
+    const updatedInput = reply?.answers ? { ...input, answers: Object.fromEntries(Object.entries(reply.answers).map(([q, a]) => [q, a.join(", ")])) } : input;
+    const response = decision === "allow" ? { behavior: "allow", updatedInput } : { behavior: "deny", message: message || "The user denied this in Agenters." };
     this.proc.stdin.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response } }) + "\n");
+    // An approved plan leaves plan mode for "default"; the user may have picked another mode to go on in.
+    if (decision === "allow" && reply?.mode && reply.mode !== "default") this.setMode(reply.mode);
+  }
+
+  private effort: string | undefined;
+  private lastModel: string | undefined;
+
+  /** The model switches in place (`set_model`, the Agent SDK's setModel); effort is fixed per process, so a new effort means a restart. */
+  setModel(model: string | undefined, effort: string | undefined): boolean {
+    if (!this.proc || this.proc.exitCode !== null || (effort ?? undefined) !== this.effort) return false;
+    this.proc.stdin.write(JSON.stringify({ type: "control_request", request_id: `model-${crypto.randomUUID()}`, request: { subtype: "set_model", model: model && model !== "default" ? model : undefined } }) + "\n");
+    return true;
+  }
+
+  /** Claude Code runs its built-in /compact when sent as a message. */
+  compact(): void {
+    this.send("/compact");
   }
 
   private modeRequests = new Set<string>();
@@ -188,7 +303,13 @@ class ClaudeChatRun implements ChatRun {
         }
         break;
       case "control_response": {
-        const r = o.response as { subtype?: string; request_id?: string; error?: string } | undefined;
+        const r = o.response as { subtype?: string; request_id?: string; error?: string; response?: Record<string, unknown> } | undefined;
+        // get_context_usage: Claude Code's own count (what its /context shows), the most accurate.
+        if (r?.request_id?.startsWith("ctx-") && r.subtype === "success") {
+          const c = r.response ?? {};
+          if (typeof c.totalTokens === "number") this.emit({ type: "usage", usage: { contextTokens: c.totalTokens, contextWindow: typeof c.maxTokens === "number" ? c.maxTokens : undefined } });
+          break;
+        }
         if (!r?.request_id || !this.modeRequests.delete(r.request_id)) break;
         if (r.subtype === "error") this.emit({ type: "mode", error: r.error ?? "Claude Code refused the mode change." });
         break;
@@ -199,7 +320,7 @@ class ClaudeChatRun implements ChatRun {
         const tool = req.tool_name ?? "tool";
         const input = req.input && typeof req.input === "object" ? (req.input as Record<string, unknown>) : {};
         this.permissionInputs.set(o.request_id, input);
-        this.emit({ type: "permission", requestId: o.request_id, tool, summary: summarizeTool(tool, input), input });
+        this.emit({ type: "permission", requestId: o.request_id, tool, summary: summarizeTool(tool, input), input, ask: claudeAsk(tool, input) });
         break;
       }
       case "stream_event": {
@@ -212,8 +333,16 @@ class ClaudeChatRun implements ChatRun {
       }
       case "assistant":
       case "user": {
-        const msg = o.message as { content?: unknown; model?: string } | undefined;
+        const msg = o.message as { content?: unknown; model?: string; usage?: Record<string, number> } | undefined;
         const blocks = toBlocks(msg?.content);
+        // "<synthetic>": a local command's reply (/context, /cost), not a model call: no usage to read.
+        if (o.type === "assistant" && !o.parent_tool_use_id && msg?.model !== "<synthetic>") {
+          const u = msg?.usage;
+          // What this request sent plus what it wrote: the context the conversation now takes up.
+          if (u) this.emit({ type: "usage", usage: { contextTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0), model: msg?.model } });
+          if (msg?.model) this.lastModel = msg.model;
+          for (const b of blocks) if (b.type === "tool_use" && b.name === "TodoWrite") this.emit({ type: "todos", todos: todosOf(b.input) });
+        }
         if (!blocks.length) break;
         this.emit({
           type: "message",
@@ -221,7 +350,12 @@ class ClaudeChatRun implements ChatRun {
         });
         break;
       }
-      case "result":
+      case "result": {
+        const models = (o.modelUsage ?? {}) as Record<string, { contextWindow?: number }>;
+        const window = (this.lastModel && models[this.lastModel]?.contextWindow) || Math.max(0, ...Object.values(models).map((m) => m.contextWindow ?? 0)) || undefined;
+        this.emit({ type: "usage", usage: { contextWindow: window, costUsd: typeof o.total_cost_usd === "number" ? o.total_cost_usd : undefined } });
+        if (this.proc && this.proc.exitCode === null)
+          this.proc.stdin.write(JSON.stringify({ type: "control_request", request_id: `ctx-${crypto.randomUUID()}`, request: { subtype: "get_context_usage" } }) + "\n");
         this.emit({
           type: "turn_end",
           ok: o.is_error !== true && o.subtype === "success",
@@ -230,11 +364,13 @@ class ClaudeChatRun implements ChatRun {
           durationMs: typeof o.duration_ms === "number" ? o.duration_ms : undefined,
         });
         break;
+      }
     }
   }
 }
 
 export const claudeChat: ChatCapability = {
+  models: () => listClaudeModels(),
   available() {
     const bin = findClaude();
     return bin ? { ok: true, command: bin } : { ok: false, reason: "Claude Code (`claude`) was not found. Install it or set AGENTERS_CLAUDE_BIN." };

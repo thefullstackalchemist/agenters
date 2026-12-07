@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { isActive, type ContextFile, type SessionRow } from "@agenters/core";
+import { isActive, listProjectFiles, matchFiles, platform, type ContextFile, type SessionRow } from "@agenters/core";
 import type { DaemonContext } from "../context.js";
 import { HttpError, jsonBody } from "../http.js";
 import type { Router } from "../router.js";
@@ -45,6 +45,22 @@ export function sessionRoutes(r: Router, ctx: DaemonContext) {
       access: store.listAccess(s.id),
       driven: ctx.drivenSessions.has(s.id),
     };
+  });
+
+  /** "!" in the composer: run a command in the chat's folder, as the user (like Claude Code's bash mode). */
+  r.post("/api/sessions/:id/run", async ({ params, req }) => {
+    const s = sessionOr404(params.id!);
+    const { command } = await jsonBody<{ command?: unknown }>(req);
+    if (typeof command !== "string" || !command.trim() || command.length > 10_000) throw new HttpError(400, "command required");
+    if (!s.cwd || !fs.existsSync(s.cwd)) throw new HttpError(400, "this chat's folder doesn't exist");
+    return platform.runShellCommand(command, s.cwd);
+  });
+
+  /** Files in the chat's folder matching what was typed after "@" in the composer. */
+  r.get("/api/sessions/:id/files", ({ params, url }) => {
+    const s = sessionOr404(params.id!);
+    if (!s.cwd || !fs.existsSync(s.cwd)) return { files: [] };
+    return { files: matchFiles(listProjectFiles(s.cwd), (url.searchParams.get("q") ?? "").slice(0, 200)) };
   });
 
   r.get("/api/sessions/:id/events", ({ params, url }) => {

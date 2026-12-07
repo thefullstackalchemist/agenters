@@ -2,6 +2,7 @@
  * Desktop app entry: menu-bar icon + panel, notch island, notifications, and the main window. All data
  * comes from the local daemon (started here unless the CLI already runs one).
  */
+import { ASK_TITLE } from "@agenters/shared";
 import type { Beacon, RemoteEvent } from "@agenters/shared";
 import { describeBeacon, describe as describeRemote, worthNotifying } from "./remote-notify.js";
 import { app, BrowserWindow, globalShortcut, Notification, shell } from "electron";
@@ -145,7 +146,14 @@ function onStreamEvent(type: string, data: Record<string, unknown>) {
       const a = data as unknown as PendingApproval;
       model.addApproval(a);
       if (!island?.visible)
-        notifier.show({ key: `approval:${a.id}`, title: `${model.agentName(a.agent)} wants permission`, body: stripPermissionPrefix(a.summary), sessionId: a.sessionId, approvalId: a.id });
+        // A question or plan can't be answered with Allow/Deny buttons: the notification just opens the chat.
+        notifier.show({
+          key: `approval:${a.id}`,
+          title: `${model.agentName(a.agent)} ${a.ask ? ASK_TITLE[a.ask.kind] : "wants permission"}`,
+          body: stripPermissionPrefix(a.summary),
+          sessionId: a.sessionId,
+          approvalId: a.ask ? undefined : a.id,
+        });
       return;
     }
     case "remote": {

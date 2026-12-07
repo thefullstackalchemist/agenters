@@ -24,6 +24,8 @@ export interface PendingApprovalView {
   /** The command / file, e.g. "Bash: npm test". */
   detail: string;
   project: string;
+  /** Set when it needs answers (a question, a plan): the island offers Answer, which opens the chat. */
+  asks?: "questions" | "plan" | "form" | "url";
 }
 
 export interface IslandToast {

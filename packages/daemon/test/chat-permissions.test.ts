@@ -7,7 +7,7 @@ const auth = { authorization: "Bearer t", "content-type": "application/json" };
 
 /** A fake agent whose run asks for permission whenever the test tells it to. */
 function fakeAdapter() {
-  const answers: { requestId: string; decision: string }[] = [];
+  const answers: { requestId: string; decision: string; reply?: unknown }[] = [];
   let emit: (ev: ChatStreamEvent) => void = () => {};
   const run: ChatRun = {
     sessionId: "ext-1",
@@ -15,8 +15,8 @@ function fakeAdapter() {
     send() {},
     interrupt() {},
     close() {},
-    answerPermission(requestId, decision) {
-      answers.push({ requestId, decision });
+    answerPermission(requestId, decision, _message, reply) {
+      answers.push(reply ? { requestId, decision, reply } : { requestId, decision });
     },
     on(l) {
       emit = l;
@@ -30,7 +30,9 @@ function fakeAdapter() {
     chat: { available: () => ({ ok: true, command: "fake" }), start: () => run },
   };
   const ask = (requestId: string, tool: string) => emit({ type: "permission", requestId, tool, summary: `${tool}: x`, input: {} });
-  return { adapter, answers, ask };
+  const question = (requestId: string) =>
+    emit({ type: "permission", requestId, tool: "AskUserQuestion", summary: "Pick one", input: {}, ask: { kind: "questions", questions: [{ id: "Q", question: "Q", options: [{ label: "A" }] }] } });
+  return { adapter, answers, ask, question };
 }
 
 let daemon: Daemon;
@@ -79,5 +81,28 @@ describe("chat permissions", () => {
     await tick();
     expect(fake.answers.map((x) => x.requestId)).toEqual(["r1", "r2"]);
     expect((await (await fetch(`${base}/api/approvals`, { headers: auth })).json()).approvals.map((x: { tool: string }) => x.tool)).toEqual(["Edit"]);
+  });
+
+  it("never answers a question for the user, even with 'Allow everything', and passes the answers through", async () => {
+    const fake = fakeAdapter();
+    daemon = createDaemon({ store: new Store(":memory:"), config: structuredClone(config), adapters: new Map([["fake", fake.adapter]]), log: () => {}, syncHistory: false, usagePollMs: 0 });
+    const base = `http://127.0.0.1:${await daemon.listen(0)}`;
+    await fetch(`${base}/api/chat`, { method: "POST", headers: auth, body: JSON.stringify({ agent: "fake", cwd: process.cwd(), text: "hi" }) });
+    await tick();
+    fake.ask("r1", "Bash");
+    fake.question("q1");
+    await tick();
+    const list = (await (await fetch(`${base}/api/approvals`, { headers: auth })).json()).approvals as { id: string; tool: string; ask?: unknown; canRemember?: boolean }[];
+    const bash = list.find((a) => a.tool === "Bash")!;
+    const q = list.find((a) => a.ask)!;
+    expect(q.canRemember).toBe(false);
+    await fetch(`${base}/api/approvals/${bash.id}`, { method: "POST", headers: auth, body: JSON.stringify({ decision: "allow", scope: "all" }) });
+    fake.question("q2");
+    await tick();
+    expect(fake.answers.map((a) => a.requestId)).toEqual(["r1"]);
+    expect((await (await fetch(`${base}/api/approvals`, { headers: auth })).json()).approvals).toHaveLength(2);
+    await fetch(`${base}/api/approvals/${q.id}`, { method: "POST", headers: auth, body: JSON.stringify({ decision: "allow", reply: { answers: { Q: ["A"] } } }) });
+    await tick();
+    expect(fake.answers).toContainEqual({ requestId: "q1", decision: "allow", reply: { answers: { Q: ["A"] } } });
   });
 });

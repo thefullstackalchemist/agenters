@@ -39,15 +39,17 @@ export function ingestRoutes(r: Router, ctx: DaemonContext) {
     if (!result) return { ok: true }; // a chat the user deleted
     ctx.broadcast("event", { event: result.event, session: ctx.decorate(store.getSession(ev.sessionId)!) });
     if (ev.child) ctx.broadcast("session", store.getSession(ev.child.sessionId));
+    // A turn starting in a terminal: note the project's files (chats Agenters runs do this when they send).
+    if (ev.type === "prompt" && !driven && ev.session.kind === "session") void ctx.checkpoints.turnStarted(ev.sessionId, ev.cwd ?? store.getSession(ev.sessionId)?.cwd ?? undefined);
 
     // Chats Agenters drives ask through the chat process itself (ChatManager), so their hook only records.
     const hold = ev.approvable && adapter.hooks.approvalOutput && !driven && config.approvals.enabled && ctx.approverCount() > 0;
     if (!hold) return { ok: true };
     const ac = new AbortController();
     res.on("close", () => ac.abort());
-    const answer = await ctx.approvals.wait(ev, config.approvals.timeoutSec, ac.signal);
+    const answer = await ctx.approvals.wait({ ...ev, ask: adapter.hooks.askFor?.(ev) }, config.approvals.timeoutSec, ac.signal);
     if (res.writableEnded || res.destroyed) return undefined;
-    sendJson(res, 200, { ok: true, hookOutput: answer ? adapter.hooks.approvalOutput!(ev, answer.decision, answer.message) : undefined });
+    sendJson(res, 200, { ok: true, hookOutput: answer ? adapter.hooks.approvalOutput!(ev, answer.decision, answer.message, answer.reply) : undefined });
     return undefined;
   });
 }

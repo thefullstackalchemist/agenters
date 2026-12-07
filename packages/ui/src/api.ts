@@ -6,8 +6,8 @@ export interface ChatModeInfo {
 }
 
 export type { ConnectionInfo, GitHostKind, GitHostKindInfo, RemoteEvent, RepoRef };
-import type { AgentBrand, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
-export type { AgentBrand, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
+import type { AgentAsk, AgentBrand, AgentShell, ChangesScope, ChatChanges, AskReply, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
+export type { AgentBrand, AgentShell, ChatShells, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
 
 export interface ProviderTest {
   ok: boolean;
@@ -56,7 +56,7 @@ export interface Session {
   scratchpad_dir: string | null;
   origin: "hook" | "history" | "agenters";
   live?: { pid: number; kind: string | null } | null;
-  chat?: { active: boolean; busy: boolean; mode?: string };
+  chat?: { active: boolean; busy: boolean; mode?: string; queue?: QueuedMessage[]; model?: string; effort?: string; usage?: ChatUsage; todos?: ChatTodo[] };
   canChat?: boolean;
   /** What the session is doing now, computed by the daemon (same everywhere in Agenters). */
   activity: SessionActivity;
@@ -97,6 +97,8 @@ export interface ChatMessage {
   ts?: string;
   blocks: ChatBlock[];
   sidechain?: boolean;
+  /** Typed while the agent was working (reached it mid-turn). */
+  aside?: boolean;
   model?: string;
 }
 
@@ -117,6 +119,39 @@ export interface ContextFile {
   modifiedAt: string;
 }
 
+/** How full the chat's context is, and its cost so far (from the agent). */
+export interface ChatUsage {
+  contextTokens?: number;
+  contextWindow?: number;
+  costUsd?: number;
+  model?: string;
+}
+
+/** One item of the agent's own task list. */
+export interface ChatTodo {
+  text: string;
+  status: "pending" | "in_progress" | "completed";
+}
+
+/** A model a chat can use, and its reasoning efforts. */
+export interface ChatModel {
+  id: string;
+  label: string;
+  description?: string;
+  efforts?: string[];
+  defaultEffort?: string;
+  /** Under "More models" (older or less common versions). */
+  more?: boolean;
+}
+
+/** A message sent while the agent was busy, waiting for its turn to end. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  images: number;
+  at: string;
+}
+
 export interface Approval {
   id: string;
   sessionId: string;
@@ -127,6 +162,8 @@ export interface Approval {
   expiresAt: string;
   /** Chats Agenters drives can remember an "allow" for the rest of the chat. */
   canRemember?: boolean;
+  /** Answers, a plan approval or a form rather than a yes/no. */
+  ask?: AgentAsk;
 }
 
 export interface AgentInfo {
@@ -226,12 +263,35 @@ export class Api {
   contextFile(id: string, path: string) {
     return this.req<{ file: ContextFile; content: string | null; reason?: string }>(`/api/sessions/${encodeURIComponent(id)}/context/file?path=${encodeURIComponent(path)}`);
   }
-  chat(body: { sessionId?: string; cwd?: string; agent?: string; text: string; images?: { mediaType: string; data: string }[]; mode?: string }) {
+  chat(body: { sessionId?: string; cwd?: string; agent?: string; text: string; images?: { mediaType: string; data: string }[]; mode?: string; model?: string; effort?: string }) {
     return this.req<{ runKey: string; sessionId?: string }>("/api/chat", { method: "POST", body: JSON.stringify(body) });
+  }
+  /** Run a command in the chat's folder ("!" in the composer). */
+  runCommand(id: string, command: string) {
+    return this.req<{ stdout: string; stderr: string; code: number | null; timedOut: boolean }>(`/api/sessions/${encodeURIComponent(id)}/run`, { method: "POST", body: JSON.stringify({ command }) });
+  }
+  /** Files in the chat's folder matching `q` (for "@" mentions). */
+  files(id: string, q: string) {
+    return this.req<{ files: string[] }>(`/api/sessions/${encodeURIComponent(id)}/files?q=${encodeURIComponent(q)}`).then((r) => r.files);
+  }
+  /** Free up context: the agent summarizes the conversation so far. */
+  compact(id: string) {
+    return this.req<{ ok: boolean }>(`/api/chat/${encodeURIComponent(id)}/compact`, { method: "POST" });
+  }
+  /** The models an agent's chats can use (empty: no choice). */
+  models(agent: string) {
+    return this.req<{ models: ChatModel[]; error?: string }>(`/api/agents/${encodeURIComponent(agent)}/models`).then((r) => r.models);
   }
   /** Switch a running chat's mode now; `applied: false` means it isn't running (the mode goes with the next message). */
   setChatMode(sessionId: string, mode: string) {
     return this.req<{ applied: boolean }>("/api/chat/mode", { method: "POST", body: JSON.stringify({ sessionId, mode }) });
+  }
+  /** Drop a message queued while the agent works, or send it now (stops the current turn). */
+  unqueue(id: string, qid: string) {
+    return this.req<{ ok: boolean }>(`/api/chat/${encodeURIComponent(id)}/queue/${encodeURIComponent(qid)}`, { method: "DELETE" });
+  }
+  sendQueuedNow(id: string, qid: string) {
+    return this.req<{ ok: boolean }>(`/api/chat/${encodeURIComponent(id)}/queue/${encodeURIComponent(qid)}/now`, { method: "POST" });
   }
   interrupt(id: string) {
     return this.req<{ ok: boolean }>(`/api/chat/${encodeURIComponent(id)}/interrupt`, { method: "POST" });
@@ -242,8 +302,8 @@ export class Api {
   approvals(sessionId?: string) {
     return this.req<{ approvals: Approval[] }>(`/api/approvals${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`).then((r) => r.approvals);
   }
-  decide(id: string, decision: "allow" | "deny", scope: "once" | "tool" | "all" = "once") {
-    return this.req<{ ok: boolean }>(`/api/approvals/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ decision, scope }) });
+  decide(id: string, decision: "allow" | "deny", scope: "once" | "tool" | "all" = "once", extra: { reply?: AskReply; message?: string } = {}) {
+    return this.req<{ ok: boolean }>(`/api/approvals/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ decision, scope, ...extra }) });
   }
 
   settings() {
@@ -417,6 +477,27 @@ export class Api {
   }
   session(id: string) {
     return this.req<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`);
+  }
+  /** The shells a chat's agent has running (dev servers, watchers, …). */
+  shells(id: string) {
+    return this.req<{ shells: AgentShell[] }>(`/api/sessions/${encodeURIComponent(id)}/shells`).then((r) => r.shells);
+  }
+  /** Every live chat's running shells. */
+  allShells() {
+    return this.req<{ chats: ChatShells[] }>("/api/shells").then((r) => r.chats);
+  }
+  shellTail(id: string, pid: number, bytes = 16_000) {
+    return this.req<{ text: string | null; size: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/tail?bytes=${bytes}`);
+  }
+  /** What the chat changed in its project since its latest turn started, or its first. */
+  changes(id: string, scope: ChangesScope, summary = false) {
+    return this.req<ChatChanges>(`/api/sessions/${encodeURIComponent(id)}/changes?scope=${scope}${summary ? "&summary=1" : ""}`);
+  }
+  undoChanges(id: string, scope: ChangesScope, paths: string[]) {
+    return this.req<{ undone: string[] }>(`/api/sessions/${encodeURIComponent(id)}/changes/undo`, { method: "POST", body: JSON.stringify({ scope, paths }) });
+  }
+  stopShell(id: string, pid: number) {
+    return this.req<{ ok: boolean; stopped: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/stop`, { method: "POST" });
   }
   events(id: string, includeSubagents: boolean) {
     return this.req<{ events: AgentEvent[] }>(`/api/sessions/${encodeURIComponent(id)}/events?includeSubagents=${includeSubagents ? 1 : 0}`).then((r) => r.events);

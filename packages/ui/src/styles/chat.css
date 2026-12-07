@@ -10,6 +10,10 @@
 }
 .msg-time { font-size: 0.6875rem; color: var(--muted); margin-top: 0.1875rem; font-family: var(--mono); }
 .msg.assistant { display: grid; gap: 0.5rem; }
+/* Grid items default to min-width: auto, so one long code line would widen the whole chat; code blocks scroll on their own instead. */
+.msg.assistant > * { min-width: 0; }
+.md { min-width: 0; overflow-wrap: anywhere; }
+.md table { display: block; max-width: 100%; overflow-x: auto; }
 .caret { display: inline-block; width: 0.5rem; height: 1rem; background: var(--accent); border-radius: 2px; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .md p { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
@@ -42,7 +46,7 @@
 .tool-result.err .tool-io { color: var(--red); }
 .link { border: 0; background: none; color: var(--accent); font-weight: 700; padding: 0; font-size: 0.8125rem; }
 
-.diff { margin: 0; font-family: var(--mono); font-size: 0.75rem; border-radius: 0.5rem; overflow: auto; max-height: 3rem; border: 1px solid var(--border); }
+.diff { margin: 0; font-family: var(--mono); font-size: 0.75rem; border-radius: 0.5rem; overflow: auto; max-height: 30rem; border: 1px solid var(--border); }
 .dl { padding: 0 0.625rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dl .sign { display: inline-block; width: 0.875rem; color: var(--muted); user-select: none; }
 .dl.add { background: var(--add-bg); }
@@ -104,7 +108,7 @@
 .composer .attach { flex: none; width: 2.125rem; height: 2.125rem; border-radius: 50%; border: 0; background: none; color: var(--muted); display: grid; place-items: center; margin-left: -0.5rem; }
 .composer .attach:hover { color: var(--text); background: var(--surface-2); }
 .msg-images { display: flex; flex-wrap: wrap; gap: 0.375rem; justify-content: flex-end; margin-bottom: 0.25rem; }
-.msg-images img { max-width: 13.75rem; max-height: 1rem; border-radius: 0.75rem; border: 1px solid var(--border); }
+.msg-images img { max-width: 13.75rem; max-height: 10rem; border-radius: 0.75rem; border: 1px solid var(--border); }
 .img-chip { font-size: 0.75rem; font-weight: 700; color: var(--muted); background: var(--surface-2); border-radius: 0.5rem; padding: 0.1875rem 0.5rem; }
 
 
@@ -121,7 +125,7 @@
 /* "/" commands: corner button, hover list, inline list in the composer */
 .chat { position: relative; }
 .composer { position: relative; }
-.slash-fab { position: absolute; top: 0.75rem; left: 0.875rem; z-index: 5; }
+.slash-fab { position: relative; }
 .slash-fab > button {
   width: 1.875rem; height: 1.875rem; border-radius: 50%; border: 1px solid var(--border); background: var(--surface);
   color: var(--muted); font: 800 0.9375rem var(--mono); display: grid; place-items: center; cursor: pointer;
@@ -149,7 +153,7 @@
 /* Terminal "!" commands and "/" commands typed in the agent's terminal UI */
 .msg.user.special { align-items: flex-end; }
 .term {
-  max-width: min(4rem, 100%); background: #151513; color: #e8e6df; border: 1px solid var(--border); border-radius: 0.75rem;
+  max-width: min(40rem, 100%); background: #151513; color: #e8e6df; border: 1px solid var(--border); border-radius: 0.75rem;
   padding: 0.625rem 0.875rem; font-family: var(--mono); font-size: 0.78125rem;
 }
 .term-cmd { white-space: pre-wrap; word-break: break-all; }
@@ -163,7 +167,7 @@
   border-radius: 999px; padding: 0.25rem 0.75rem;
 }
 .cmd-args { color: var(--text); font-weight: 600; }
-.cmd-output { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); white-space: pre-wrap; max-width: min(4rem, 100%); }
+.cmd-output { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-width: min(40rem, 100%); }
 .slash-note { font-size: 0.75rem; color: var(--muted); padding: 0.5rem 0.625rem 0.25rem; line-height: 1.4; }
 
 /* Folded tool calls: "N steps" accordion */
@@ -206,3 +210,157 @@
 /* A long message's expand/collapse */
 .bubble .fold { display: block; margin-top: 0.375rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 0.78125rem; font-weight: 600; opacity: 0.8; text-decoration: underline; text-underline-offset: 0.1875rem; cursor: pointer; }
 .bubble .fold:hover { opacity: 1; }
+
+/* When the agent asks for answers, a plan approval or a form (chat/AskCard.tsx). */
+.approval.ask { display: grid; gap: 0.75rem; }
+.approval.ask .approval-icon { background: var(--agent-color, var(--accent)); color: #fff; }
+.ask-detail { font-size: 0.8125rem; color: var(--muted); }
+.ask-q { border: 0; margin: 0; padding: 0; display: grid; gap: 0.5rem; min-width: 0; }
+.ask-q legend { padding: 0; font-weight: 700; font-size: 0.875rem; margin-bottom: 0.5rem; }
+.ask-chip { display: inline-block; margin-right: 0.5rem; padding: 0 0.5rem; border-radius: 99px; font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-2); color: var(--muted); vertical-align: 0.0625rem; }
+.ask-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.5rem; }
+.ask-option {
+  display: grid; gap: 0.125rem; text-align: left; padding: 0.5rem 0.75rem; border-radius: 0.625rem; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); transition: border-color 0.15s, background 0.15s;
+}
+.ask-option:hover { border-color: var(--agent-color, var(--accent)); }
+.ask-option.on { border-color: var(--agent-color, var(--accent)); background: color-mix(in srgb, var(--agent-color, var(--accent)) 12%, var(--surface)); }
+.ask-label { font-weight: 700; font-size: 0.8125rem; }
+.ask-desc { font-size: 0.75rem; color: var(--muted); }
+.ask-other, .ask-feedback input, .ask-field input[type="text"], .ask-field input[type="number"], .ask-field select {
+  width: 100%; padding: 0.5rem 0.75rem; border-radius: 0.625rem; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 0.8125rem;
+}
+.ask-plan { max-height: 24rem; overflow: auto; padding: 0.25rem 0.875rem; border-radius: 0.625rem; border: 1px solid var(--border); background: var(--surface); font-size: 0.875rem; }
+.ask-feedback { display: flex; gap: 0.5rem; }
+.ask-field { display: grid; gap: 0.25rem; font-size: 0.8125rem; font-weight: 600; }
+.ask-url { font-family: var(--mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
+
+/* Messages queued while the agent works (ChatView QueueStrip). */
+.queue-strip { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.25rem; }
+.queue-strip li {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.5rem 0.375rem 0.75rem; border-radius: 0.75rem;
+  border: 1px dashed var(--border); background: var(--surface-2); font-size: 0.8125rem;
+}
+.queue-tag { flex: none; font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--agent-color, var(--accent)); }
+.queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-strip .small { font-size: 0.75rem; padding: 0.125rem 0.5rem; }
+/* Running shells: the composer's terminal icon, its floating panel and the live tail (chat/Shells.tsx). */
+.shells, .rail-item { position: relative; }
+.shells-btn {
+  position: relative; width: 1.875rem; height: 1.875rem; border-radius: 50%; border: 1px solid var(--border); background: var(--surface);
+  color: var(--muted); display: grid; place-items: center; cursor: pointer; padding: 0;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.08); transition: color 0.15s, border-color 0.15s;
+}
+.shells-btn svg { width: 1rem; height: 1rem; }
+.shells-btn .mask-icon { width: 1rem; height: 1rem; }
+.shells-btn:hover, .shells-btn.on, .shells-btn[aria-expanded="true"] { color: var(--agent-color, var(--accent)); border-color: var(--agent-color, var(--accent)); }
+.shells-count {
+  position: absolute; top: -0.375rem; right: -0.375rem; min-width: 1rem; height: 1rem; padding: 0 0.25rem; border-radius: 99px;
+  background: var(--agent-color, var(--accent)); color: #fff; font-size: 0.625rem; font-weight: 800; line-height: 1rem; text-align: center;
+}
+.shells-panel {
+  position: absolute; left: calc(100% + 0.625rem); top: 0; z-index: 30; width: min(36rem, 70vw);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.18);
+  display: grid; gap: 0.5rem; padding: 0.625rem;
+}
+.shells-head { display: flex; align-items: center; justify-content: space-between; }
+.shells-head strong { font-size: 0.8125rem; }
+.shells-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; max-height: 12rem; overflow: auto; }
+.shells-list li { display: flex; align-items: center; gap: 0.5rem; border-radius: 0.5rem; padding: 0.25rem 0.375rem; border: 1px solid transparent; }
+.shells-list li.on { border-color: var(--accent); background: var(--accent-soft); }
+.shell-row { flex: 1; min-width: 0; display: grid; gap: 0.125rem; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; }
+.shell-cmd { font-family: var(--mono, ui-monospace, monospace); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-meta { font-size: 0.6875rem; color: var(--muted); }
+.shell-actions { display: flex; align-items: center; gap: 0.375rem; flex-shrink: 0; }
+.shell-actions .small { font-size: 0.75rem; padding: 0.125rem 0.5rem; }
+.shell-port { font-family: var(--mono, ui-monospace, monospace); font-size: 0.75rem; font-weight: 700; color: var(--accent); text-decoration: none; }
+.shell-port:hover { text-decoration: underline; }
+.shell-tail {
+  margin: 0; height: 14rem; overflow: auto; padding: 0.5rem 0.625rem; border-radius: 0.5rem;
+  background: #111418; color: #d6dde6; font-size: 0.6875rem; line-height: 1.45; white-space: pre-wrap; word-break: break-all;
+}
+.shell-tail-empty { margin: 0; padding: 0.5rem; }
+.hub-section h3 .count { margin-left: 0.375rem; font-size: 0.6875rem; padding: 0 0.375rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); }
+
+/* A user message that reached the agent mid-turn (Claude's queued_command), shown inline where it landed. */
+.msg.aside { display: grid; gap: 0.25rem; padding: 0.5rem 0.75rem; border-radius: 0.625rem; background: var(--surface-2); color: var(--muted); font-size: 0.875rem; }
+.msg.aside .bubble { background: none; padding: 0; color: var(--text); max-width: none; font-weight: 500; border-radius: 0; }
+.aside-tag { font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* Above the message box: the agent's task list and the context meter (chat/ChatExtras.tsx). */
+.chat-status { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.375rem; min-height: 0; }
+.chat-status:empty { display: none; }
+.todo-panel { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--surface); font-size: 0.8125rem; }
+.todo-head { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.375rem 0.75rem; background: none; border: 0; color: inherit; cursor: pointer; text-align: left; }
+.todo-count { flex: none; font-weight: 800; font-size: 0.75rem; color: var(--agent-color, var(--accent)); }
+.todo-current { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.todo-caret { margin-left: auto; color: var(--muted); }
+.todo-list { list-style: none; margin: 0; padding: 0 0.75rem 0.5rem; display: grid; gap: 0.25rem; max-height: 14rem; overflow: auto; }
+.todo-list li { display: flex; gap: 0.5rem; align-items: baseline; }
+.todo-list li.completed { color: var(--muted); text-decoration: line-through; }
+.todo-list li.in_progress { font-weight: 700; }
+.todo-box { flex: none; width: 0.875rem; height: 0.875rem; border: 1.5px solid var(--border); border-radius: 0.25rem; display: inline-grid; place-items: center; font-size: 0.5625rem; color: var(--agent-color, var(--accent)); }
+.ctx-meter { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 0.625rem; font-size: 0.75rem; color: var(--muted); padding-top: 0.25rem; }
+.ctx-used { display: inline-flex; align-items: center; gap: 0.3125rem; font-variant-numeric: tabular-nums; }
+.ctx-used svg { width: 1rem; height: 1rem; }
+.ctx-track { fill: none; stroke: var(--border); stroke-width: 2.5; }
+.ctx-fill { fill: none; stroke: var(--agent-color, var(--accent)); stroke-width: 2.5; stroke-linecap: round; }
+.ctx-meter.high .ctx-fill { stroke: var(--amber); }
+.ctx-meter.full .ctx-fill { stroke: var(--red); }
+.ctx-meter.full .ctx-used { color: var(--red); font-weight: 700; }
+.ctx-cost { font-variant-numeric: tabular-nums; }
+.ctx-meter .small, .shell-pending .small { font-size: 0.75rem; padding: 0.125rem 0.5rem; }
+.shell-pending { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.375rem; font-size: 0.75rem; color: var(--muted); }
+
+/* Shown while a question or approval waits below the part of the chat in view. */
+.chat-scroll > .jump-ask { position: sticky; bottom: 0.5rem; display: block; width: fit-content; margin: 0.5rem auto 0; padding: 0.375rem 0.875rem; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 0.8125rem; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); z-index: 2; }
+
+/* Notes from the agent's harness (a background task finished, the conversation was compacted): not the user's words. */
+.msg.notice { display: flex; gap: 0.5rem; align-items: baseline; justify-content: center; flex-wrap: wrap; color: var(--muted); font-size: 0.8125rem; margin: 0.5rem auto; }
+.msg.notice .notice-label { font-weight: 600; }
+.msg.notice details { flex-basis: 100%; text-align: left; }
+.msg.notice details pre { white-space: pre-wrap; font-size: 0.75rem; max-height: 20rem; overflow: auto; }
+
+/* The Changes tab: compare scope, totals, per-file undo, git-style hunks. */
+.changes-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.changes-sum { font-size: 0.8125rem; font-weight: 700; }
+.changes-sum .add, .change-row .add { color: var(--green); }
+.changes-sum .del, .change-row .del { color: var(--red); }
+.changes-head .danger { margin-left: auto; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 2px; background: var(--surface); }
+.seg button { border: 0; background: none; border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.8125rem; font-weight: 700; color: var(--muted); }
+.seg button.active { background: var(--surface-2); color: var(--text); }
+.changes { display: grid; gap: 0.625rem; }
+.change-row { display: flex; align-items: center; padding-right: 0.625rem; }
+.change-row .change-head { flex: 1; min-width: 0; }
+.change-status { flex: none; font-size: 0.6875rem; font-weight: 800; border-radius: 999px; padding: 1px 0.5rem; background: var(--surface-2); color: var(--muted); }
+.change-status.added { background: var(--add-bg); color: var(--green); }
+.change-status.deleted { background: var(--del-bg); color: var(--red); }
+.change-file > .diff.hunks { border: 0; border-top: 1px solid var(--border); border-radius: 0; max-height: 40rem; }
+.diff.hunks .dl { white-space: pre; overflow-wrap: normal; }
+.dl .ln { display: inline-block; width: 2.75rem; padding-right: 0.5rem; text-align: right; color: var(--muted); user-select: none; opacity: 0.7; }
+.dl.fold { color: var(--muted); background: var(--surface-2); padding: 0.125rem 0.625rem; font-style: italic; }
+.review-btn { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.8125rem; font-weight: 700; color: var(--text); }
+.review-btn:hover { background: var(--surface-2); }
+.review-btn .add { color: var(--green); }
+.review-btn .del { color: var(--red); }
+
+/* The chat's left column of round buttons: "/" commands, running shells, model. */
+.chat-rail { position: absolute; top: 0.75rem; left: 0.875rem; z-index: 5; display: flex; flex-direction: column; gap: 0.5rem; }
+.rail-panel { width: min(22rem, 70vw); }
+.rail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.125rem; max-height: 18rem; overflow: auto; }
+.rail-list button { width: 100%; display: grid; gap: 1px; text-align: left; border: 1px solid transparent; background: none; border-radius: 0.5rem; padding: 0.375rem 0.5rem; cursor: pointer; }
+.rail-list button:hover { background: var(--surface-2); }
+.rail-list button.on { border-color: var(--agent-color, var(--accent)); background: var(--accent-soft); }
+.rail-name { font-size: 0.8125rem; font-weight: 700; }
+.rail-desc { font-size: 0.75rem; color: var(--muted); }
+.model-effort { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+.rail-hint { font-size: 0.75rem; color: var(--muted); }
+.model-effort .rail-hint { margin-right: 0.25rem; }
+.model-effort button { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 0.1875rem 0.625rem; font-size: 0.75rem; font-weight: 700; color: var(--muted); cursor: pointer; }
+.model-effort button.on { color: var(--agent-color, var(--accent)); border-color: var(--agent-color, var(--accent)); }
+/* A mode other than the usual one colours the mode button, as the old select did. */
+.rail-mode.changed .shells-btn { color: var(--agent-color, var(--accent)); border-color: var(--agent-color, var(--accent)); }
+.rail-mode.mode-plan .shells-btn { color: var(--green); border-color: var(--green); }
+.rail-mode.mode-full-access .shells-btn, .rail-mode.mode-bypassPermissions .shells-btn { color: var(--red); border-color: var(--red); }
+.rail-list .rail-more { display: block; font-size: 0.75rem; font-weight: 700; color: var(--muted); padding: 0.25rem 0.5rem; }

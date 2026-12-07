@@ -30,7 +30,7 @@ function fakeAdapter() {
     },
   };
   const adapter: AgentAdapter = { id: "fake", displayName: "Fake", chat: { modes: MODES, available: () => ({ ok: true, command: "fake" }), start: (o) => (starts.push(o), run) } };
-  return { adapter, starts, calls };
+  return { adapter, starts, calls, endTurn: () => emit({ type: "turn_end", ok: true }) };
 }
 
 let daemon: Daemon;
@@ -70,7 +70,9 @@ describe("chat modes", () => {
 
     // A message carrying a different mode switches before it is sent; the same mode doesn't.
     fake.calls.length = 0;
+    fake.endTurn();
     await post2("/api/chat", { sessionId: "fake:ext-1", text: "go", mode: "acceptEdits" });
+    fake.endTurn();
     await post2("/api/chat", { sessionId: "fake:ext-1", text: "now plan", mode: "plan" });
     expect(fake.calls).toEqual(["send:go", "mode:plan", "send:now plan"]);
   });

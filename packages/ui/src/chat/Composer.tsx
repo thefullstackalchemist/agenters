@@ -35,6 +35,7 @@ export function Composer({
   prefill,
   draftKey,
   mode,
+  findFiles,
 }: {
   busy: boolean;
   onSend: (t: string, images: ImageAttachment[]) => Promise<void>;
@@ -46,7 +47,9 @@ export function Composer({
   /** Remember unsent text under this key (e.g. the session id). */
   draftKey?: string;
   /** The agent's modes and the current one. Shift+Tab cycles them, as in Claude Code's terminal. */
-  mode?: { modes: ChatModeInfo[]; value: string; onChange: (id: string) => void };
+  mode?: { modes: ChatModeInfo[]; value: string; onChange: (id: string) => void; /** False: Shift+Tab only (the chat shows modes elsewhere). */ picker?: boolean };
+  /** Files in the chat's folder matching a query, for "@" mentions. */
+  findFiles?: (q: string) => Promise<string[]>;
 }) {
   const [text, setText] = useState(() => loadDraft(draftKey).text);
   const [slashActive, setSlashActive] = useState(0);
@@ -65,6 +68,26 @@ export function Composer({
     setText(`/${it.name} `);
     setSlashClosed(true);
     ref.current?.focus();
+  };
+  // "@" followed by a path fragment (at the caret) lists matching files in the chat's folder.
+  const [caret, setCaret] = useState(0);
+  const at = findFiles ? /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret)) : null;
+  const atQuery = at ? at[1]! : null;
+  const [files, setFiles] = useState<string[]>([]);
+  const [fileActive, setFileActive] = useState(0);
+  useEffect(() => {
+    if (atQuery === null || !findFiles) return setFiles([]);
+    let live = true;
+    const t = window.setTimeout(() => void findFiles(atQuery).then((f) => live && (setFiles(f), setFileActive(0)), () => live && setFiles([])), 120);
+    return () => ((live = false), window.clearTimeout(t));
+  }, [atQuery, findFiles]);
+  const pickFile = (f: string) => {
+    const start = caret - (atQuery?.length ?? 0);
+    const next = `${text.slice(0, start)}${f} ${text.slice(caret)}`;
+    setText(next);
+    setFiles([]);
+    const pos = start + f.length + 1;
+    requestAnimationFrame(() => (ref.current?.setSelectionRange(pos, pos), setCaret(pos), ref.current?.focus()));
   };
   const [images, setImages] = useState<ImageAttachment[]>(() => loadDraft(draftKey).images);
   useEffect(() => saveDraft(draftKey, text, images), [draftKey, text, images]);
@@ -131,6 +154,19 @@ export function Composer({
           <SlashList items={slashMatches} active={slashActive} onPick={pickSlash} onHover={setSlashActive} />
         </div>
       )}
+      {atQuery !== null && files.length > 0 && (
+        <div className="slash-pop composer-slash">
+          <ul className="slash-list" role="listbox" aria-label="Files">
+            {files.map((f, i) => (
+              <li key={f}>
+                <button type="button" role="option" aria-selected={i === fileActive} className={`slash-item ${i === fileActive ? "active" : ""}`} onMouseDown={(e) => (e.preventDefault(), pickFile(f))} onMouseEnter={() => setFileActive(i)}>
+                  <span className="slash-name">@{f}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {(images.length > 0 || imgError) && (
         <div className="attachments">
           {images.map((img) => (
@@ -156,8 +192,10 @@ export function Composer({
         rows={1}
         value={text}
         placeholder={placeholder}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onChange={(e) => {
           setText(e.target.value);
+          setCaret(e.target.selectionStart);
           if (!e.target.value.startsWith("/")) setSlashClosed(false);
         }}
         onPaste={(e) => {
@@ -168,6 +206,24 @@ export function Composer({
           }
         }}
         onKeyDown={(e) => {
+          if (atQuery !== null && files.length) {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const d = e.key === "ArrowDown" ? 1 : -1;
+              setFileActive((n) => (n + d + files.length) % files.length);
+              return;
+            }
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+              e.preventDefault();
+              pickFile(files[fileActive]!);
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setFiles([]);
+              return;
+            }
+          }
           if (slashQuery !== null && slashMatches.length) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
@@ -199,7 +255,7 @@ export function Composer({
         }}
         aria-label="Message"
       />
-      {mode && mode.modes.length > 1 && <ModePicker {...mode} />}
+      {mode && mode.picker !== false && mode.modes.length > 1 && <ModePicker {...mode} />}
       {busy && onStop ? (
         <button type="button" className="stop" onClick={onStop} title="Stop the current turn">
           <svg viewBox="0 0 20 20" aria-hidden="true">

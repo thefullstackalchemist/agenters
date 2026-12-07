@@ -4,15 +4,28 @@ import { Markdown } from "../markdown";
 import { clock } from "../format";
 import { parseSpecial, type Special, type ToolResult } from "./model";
 import { Thinking, ToolCard } from "./Steps";
+import { splitShellContext } from "./ChatExtras";
 
 export function Message({ m, results }: { m: ChatMessage; results: Map<string, ToolResult> }) {
   if (m.role === "user") {
     const texts = m.blocks.filter((b) => b.type === "text") as { text: string }[];
     const imgs = m.blocks.filter((b) => b.type === "image") as { src?: string }[];
     if (!texts.length && !imgs.length) return null; // tool results render inside their tool card
-    const special = !imgs.length ? parseSpecial(texts.map((t) => t.text).join("\n")) : null;
+    const joined = texts.map((t) => t.text).join("\n");
+    const special = !imgs.length ? parseSpecial(joined) : null;
+    // A message sent with "!" command outputs after it: the words, then a chip naming the commands.
+    const { words, commands: shellCmds } = special ? { words: joined, commands: [] } : splitShellContext(joined);
     if (special === "hide") return null;
     if (special) return <SpecialMessage s={special} ts={m.ts} />;
+    // Typed while the agent was working: it reached the agent mid-turn, so it sits inline where it landed.
+    if (m.aside)
+      return (
+        <div className="msg aside" title="Sent while the agent was working">
+          <span className="aside-tag">Sent while working</span>
+          <UserText text={texts.map((t) => t.text).join("\n")} />
+          {m.ts && <time className="msg-time">{clock(m.ts)}</time>}
+        </div>
+      );
     return (
       <div className="msg user">
         {imgs.length > 0 && (
@@ -20,7 +33,12 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
             {imgs.map((im, i) => (im.src ? <img key={i} src={im.src} alt="attached" /> : <span key={i} className="img-chip">🖼 image</span>))}
           </div>
         )}
-        {texts.length > 0 && <UserText text={texts.map((t) => t.text).join("\n")} />}
+        {texts.length > 0 && <UserText text={words} />}
+        {shellCmds.length > 0 && (
+          <span className="cmd-chip" title="Sent with this message">
+            + output of {shellCmds.map((c) => `!${c}`).join(", ")}
+          </span>
+        )}
         {m.ts && <time className="msg-time">{clock(m.ts)}</time>}
       </div>
     );
@@ -39,6 +57,20 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
 
 /** `!` shell commands as a terminal block, `/` commands as a chip. */
 function SpecialMessage({ s, ts }: { s: Special; ts?: string }) {
+  if (s.kind === "notice")
+    return (
+      <div className="msg notice" role="note">
+        <span className="notice-label">{s.label}</span>
+        {s.summary && <span>{s.summary}</span>}
+        {ts && <time className="msg-time">{clock(ts)}</time>}
+        {s.detail && (
+          <details>
+            <summary>Details</summary>
+            <pre>{s.detail}</pre>
+          </details>
+        )}
+      </div>
+    );
   if (s.kind === "shell")
     return (
       <div className="msg user special">

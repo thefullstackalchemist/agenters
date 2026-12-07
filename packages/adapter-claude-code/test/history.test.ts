@@ -45,3 +45,15 @@ describe("parseUsage", () => {
     expect(parseUsage("Something else entirely").limits).toEqual([]);
   });
 });
+
+describe("messages typed while Claude works", () => {
+  it("shows the user's queued messages inline, not subagent hand-backs or notifications", async () => {
+    const { asideOf } = await import("../src/history.js");
+    const q = (attachment: Record<string, unknown>) => ({ type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", ...attachment } });
+    expect(asideOf(q({ prompt: "also add tests", origin: { kind: "human" } }))).toBe("also add tests");
+    expect(asideOf(q({ prompt: "no origin, typed locally" }))).toBe("no origin, typed locally");
+    expect(asideOf(q({ prompt: "<agent-message>", origin: { kind: "peer" }, isMeta: true }))).toBeUndefined();
+    expect(asideOf(q({ prompt: "<task-notification>", commandMode: "task-notification" }))).toBeUndefined();
+    expect(asideOf({ type: "user", message: { content: "hi" } })).toBeUndefined();
+  });
+});

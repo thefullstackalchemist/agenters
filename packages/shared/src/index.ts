@@ -6,3 +6,6 @@ export * from "./desktop.js";
 export * from "./scouts.js";
 export * from "./connections.js";
 export * from "./assistant.js";
+export * from "./ask.js";
+export * from "./shells.js";
+export * from "./changes.js";

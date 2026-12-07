@@ -126,7 +126,7 @@ export function SessionView({ api, id, tab = "chat", tick, onChanged }: { api: A
 
       <div className={`tab-body ${active === "chat" ? "is-chat" : ""}`}>
         {active === "chat" && <ChatView api={api} session={s} onSessionChange={onSessionChange} />}
-        {active === "changes" && <ChangesView api={api} sessionId={s.id} tick={tick} />}
+        {active === "changes" && <ChangesView api={api} sessionId={s.id} tick={tick} busy={s.chat?.busy} />}
         {active === "timeline" && <TimelineTab api={api} detail={detail} tick={tick} />}
         {active === "context" && <ContextView api={api} sessionId={s.id} tick={tick} />}
       </div>

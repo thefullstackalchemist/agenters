@@ -10,11 +10,16 @@ import path from "node:path";
 
 export class GitError extends Error {}
 
-export function git(cwd: string, args: string[], timeoutMs = 60_000): Promise<string> {
+export function git(cwd: string, args: string[], timeoutMs = 60_000, env?: Record<string, string>): Promise<string> {
+  return gitRaw(cwd, args, timeoutMs, env).then((b) => b.toString("utf8").trim());
+}
+
+/** git's output as bytes (file contents, -z lists), untrimmed. */
+export function gitRaw(cwd: string, args: string[], timeoutMs = 60_000, env?: Record<string, string>): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    execFile("git", args, { cwd, timeout: timeoutMs, maxBuffer: 10_000_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" } }, (err, stdout, stderr) => {
-      if (err) reject(new GitError((stderr || err.message).trim().split("\n").slice(-3).join("\n")));
-      else resolve(stdout.trim());
+    execFile("git", args, { cwd, timeout: timeoutMs, maxBuffer: 64_000_000, encoding: "buffer", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", ...env } }, (err, stdout, stderr) => {
+      if (err) reject(new GitError((stderr.toString() || err.message).trim().split("\n").slice(-3).join("\n")));
+      else resolve(stdout);
     });
   });
 }

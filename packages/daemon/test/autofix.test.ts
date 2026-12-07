@@ -89,6 +89,7 @@ describe("repo patrol auto-fix", () => {
     // A later conflict on the same branch goes to that chat as a message, not a new variant.
     await new Promise((r) => setTimeout(r, 30));
     expect(chats.find("fake:s1")?.allowTools).toEqual(new Set(AUTO_ALLOWED_TOOLS));
+    agent.starts[0]!.emit({ type: "turn_end", ok: true }); // the first fix is done (a busy chat would queue it)
     await auto.handle([connections.getEvent("e4")!]);
     expect(agent.starts).toHaveLength(1);
     expect(agent.sent.at(-1)).toContain("merge conflicts with `main`");

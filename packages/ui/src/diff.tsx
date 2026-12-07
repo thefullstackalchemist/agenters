@@ -69,3 +69,44 @@ export function diffStats(before: string, after: string): { add: number; del: nu
   for (const l of diffLines(before, after)) l.kind === "add" ? add++ : l.kind === "del" ? del++ : 0;
   return { add, del };
 }
+
+/**
+ * A whole file's diff the way git shows it: old and new line numbers, `context` lines around each change,
+ * and the unchanged stretches between changes folded into one line.
+ */
+export function HunkDiff({ before, after, context = 3, maxLines = 2000 }: { before: string; after: string; context?: number; maxLines?: number }) {
+  const lines = diffLines(before, after);
+  const rows: ({ kind: DiffLine["kind"]; text: string; old?: number; now?: number } | { kind: "fold"; n: number })[] = [];
+  let o = 0;
+  let n = 0;
+  const near = (i: number) => lines.slice(Math.max(0, i - context), i + context + 1).some((l) => l.kind !== "same");
+  let folded = 0;
+  lines.forEach((l, i) => {
+    if (l.kind !== "del") n++;
+    if (l.kind !== "add") o++;
+    if (l.kind === "same" && !near(i)) return void folded++;
+    if (folded) rows.push({ kind: "fold", n: folded }), (folded = 0);
+    rows.push({ kind: l.kind, text: l.text, old: l.kind === "add" ? undefined : o, now: l.kind === "del" ? undefined : n });
+  });
+  if (folded) rows.push({ kind: "fold", n: folded });
+  const shown = rows.slice(0, maxLines);
+  return (
+    <pre className="diff hunks">
+      {shown.map((r, i) =>
+        r.kind === "fold" ? (
+          <div key={i} className="dl fold">
+            ⋯ {r.n} unchanged line{r.n === 1 ? "" : "s"}
+          </div>
+        ) : (
+          <div key={i} className={`dl ${r.kind}`}>
+            <span className="ln">{r.old ?? ""}</span>
+            <span className="ln">{r.now ?? ""}</span>
+            <span className="sign">{r.kind === "add" ? "+" : r.kind === "del" ? "−" : " "}</span>
+            {r.text || " "}
+          </div>
+        ),
+      )}
+      {rows.length > maxLines && <div className="dl more">… {rows.length - maxLines} more lines</div>}
+    </pre>
+  );
+}

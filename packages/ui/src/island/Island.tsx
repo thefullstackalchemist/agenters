@@ -135,17 +135,25 @@ function Approval({ a, more, onDecide, onOpen }: { a: PendingApprovalView; more:
       <div className="cmd mono" title={a.detail}>
         {a.detail}
       </div>
-      <div className="actions">
-        <button className="allow" onClick={() => onDecide("allow")}>
-          Approve
-        </button>
-        <button className="deny" onClick={() => onDecide("deny")}>
-          Deny
-        </button>
-        <button className="open" onClick={onOpen}>
-          Open
-        </button>
-      </div>
+      {a.asks ? (
+        <div className="actions">
+          <button className="allow" onClick={onOpen}>
+            Answer
+          </button>
+        </div>
+      ) : (
+        <div className="actions">
+          <button className="allow" onClick={() => onDecide("allow")}>
+            Approve
+          </button>
+          <button className="deny" onClick={() => onDecide("deny")}>
+            Deny
+          </button>
+          <button className="open" onClick={onOpen}>
+            Open
+          </button>
+        </div>
+      )}
       {more > 0 && <div className="more">+{more} more waiting</div>}
     </div>
   );

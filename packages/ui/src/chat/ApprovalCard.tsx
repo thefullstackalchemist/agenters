@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ASSISTANT_ID } from "@agenters/shared";
 import type { Api, Approval } from "../api";
 import { useAgents } from "../agents";
+import { AskCard } from "./AskCard";
 
 /** Approve / Always allow <tool> / Allow everything / Deny for one permission request. */
 export function ApprovalCard({ a, api }: { a: Approval; api: Api }) {
@@ -12,6 +13,18 @@ export function ApprovalCard({ a, api }: { a: Approval; api: Api }) {
     setBusy(true);
     await api.decide(a.id, d, scope).catch(() => setBusy(false));
   };
+  if (a.ask)
+    return (
+      <AskCard
+        ask={a.ask}
+        name={name}
+        busy={busy}
+        decide={async (d, extra) => {
+          setBusy(true);
+          await api.decide(a.id, d, "once", extra).catch(() => setBusy(false));
+        }}
+      />
+    );
   return (
     <div className="approval">
       <div className="approval-head">

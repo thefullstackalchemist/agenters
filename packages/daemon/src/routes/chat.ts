@@ -30,20 +30,23 @@ export function chatRoutes(r: Router, ctx: DaemonContext) {
   const defaultAgent = () => defaultChatAgent(ctx);
 
   r.post("/api/chat", async ({ req }) => {
-    const body = await jsonBody<{ sessionId?: string; agent?: string; cwd?: string; text?: string; images?: unknown; mode?: unknown }>(req, MAX_CHAT_BODY);
+    const body = await jsonBody<{ sessionId?: string; agent?: string; cwd?: string; text?: string; images?: unknown; mode?: unknown; model?: unknown; effort?: unknown }>(req, MAX_CHAT_BODY);
+    // Model names go on the agent's command line: only plain names.
+    const model = typeof body.model === "string" && /^[\w.:\[\]-]{1,80}$/.test(body.model) ? body.model : undefined;
+    const effort = typeof body.effort === "string" && /^[a-z]{1,20}$/.test(body.effort) ? body.effort : undefined;
     const text = typeof body.text === "string" ? body.text.trim() : "";
     const attachments = parseAttachments(body.images);
     if (!text && !attachments.length) throw new HttpError(400, "text or images required");
     if (body.sessionId) {
       const s = store.getSession(body.sessionId);
       if (!s) throw new HttpError(404, "no such session");
-      return sendToSession(ctx, s, text, { attachments, mode: typeof body.mode === "string" ? body.mode : undefined });
+      return sendToSession(ctx, s, text, { attachments, mode: typeof body.mode === "string" ? body.mode : undefined, model, effort });
     }
     const cwd = typeof body.cwd === "string" ? body.cwd : "";
     if (!cwd || !path.isAbsolute(cwd) || !fs.existsSync(cwd)) throw new HttpError(400, "cwd must be an existing absolute folder");
     const agent = body.agent ?? defaultAgent();
     if (!agent) throw new HttpError(400, "no installed agent supports chat");
-    return { runKey: chats.send({ agent, text, attachments, cwd, mode: validMode(ctx, agent, body.mode) }) };
+    return { runKey: chats.send({ agent, text, attachments, cwd, mode: validMode(ctx, agent, body.mode), model, effort }) };
   });
 
   /** Switch a running chat's mode now. A chat that isn't running gets the mode with its next message. */
@@ -57,4 +60,24 @@ export function chatRoutes(r: Router, ctx: DaemonContext) {
   });
   r.post("/api/chat/:id/interrupt", ({ params }) => ({ ok: chats.interrupt(params.id!) }));
   r.post("/api/chat/:id/close", ({ params }) => ({ ok: chats.close(params.id!) }));
+  r.post("/api/chat/:id/compact", ({ params }) => {
+    const r = chats.compact(params.id!);
+    if (r === "busy") throw new HttpError(409, "Wait for the agent to finish its turn.");
+    if (r === "unsupported") throw new HttpError(400, "This agent can't compact from Agenters.");
+    if (r === "not running") throw new HttpError(409, "Send a message first: the chat isn't running.");
+    return { ok: true };
+  });
+  /** The models a chat can use, with their reasoning efforts (empty: the agent doesn't let you choose). */
+  r.get("/api/agents/:id/models", async ({ params }) => {
+    const a = ctx.adapters.get(params.id!);
+    if (!a?.chat) throw new HttpError(404, "no such agent");
+    try {
+      return { models: (await a.chat.models?.()) ?? [] };
+    } catch (e) {
+      return { models: [], error: (e as Error).message };
+    }
+  });
+  /** Messages queued while the agent works: drop one, or send it now (stops the current turn). */
+  r.delete("/api/chat/:id/queue/:qid", ({ params }) => ({ ok: chats.unqueue(params.id!, params.qid!) }));
+  r.post("/api/chat/:id/queue/:qid/now", ({ params }) => ({ ok: chats.sendNow(params.id!, params.qid!) }));
 }

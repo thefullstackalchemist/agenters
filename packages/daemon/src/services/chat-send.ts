@@ -18,7 +18,7 @@ export function defaultChatAgent(ctx: Pick<DaemonContext, "adapters">): string |
  * Continue an existing chat. A chat open in a terminal can't be driven from here. A chat from a variant whose
  * copy is gone (converged or discarded) reopens the variant and continues there, same conversation.
  */
-export async function sendToSession(ctx: Pick<DaemonContext, "chats" | "live" | "variants" | "drivenSessions" | "adapters">, s: SessionRow, text: string, opts: { attachments?: ChatAttachment[]; allowTools?: string[]; mode?: string } = {}): Promise<{ runKey: string; sessionId: string }> {
+export async function sendToSession(ctx: Pick<DaemonContext, "chats" | "live" | "variants" | "drivenSessions" | "adapters">, s: SessionRow, text: string, opts: { attachments?: ChatAttachment[]; allowTools?: string[]; mode?: string; model?: string; effort?: string } = {}): Promise<{ runKey: string; sessionId: string }> {
   const { chats } = ctx;
   if (s.kind !== "session") throw new HttpError(400, "open the parent session to chat");
   if (!chats.find(s.id)) {
@@ -34,7 +34,7 @@ export async function sendToSession(ctx: Pick<DaemonContext, "chats" | "live" | 
     cwd = v.path;
     message = `[Agenters: this conversation continues in a fresh copy of the project at ${v.path}, on branch ${v.branch}. Paths earlier in this conversation pointed to a copy that no longer exists; use this folder now.]\n\n${text}`;
   }
-  const runKey = chats.send({ agent: s.agent, text: message, attachments: opts.attachments, cwd, rowId: s.id, resumeExternalId: s.external_id, allowTools: opts.allowTools, mode: validMode(ctx, s.agent, opts.mode) });
+  const runKey = chats.send({ agent: s.agent, text: message, attachments: opts.attachments, cwd, rowId: s.id, resumeExternalId: s.external_id, allowTools: opts.allowTools, mode: validMode(ctx, s.agent, opts.mode), model: opts.model, effort: opts.effort });
   ctx.drivenSessions.add(s.id);
   return { runKey, sessionId: s.id };
 }

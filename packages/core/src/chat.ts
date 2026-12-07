@@ -1,3 +1,5 @@
+import type { AgentAsk } from "@agenters/shared";
+
 /**
  * Agent-agnostic conversation model. Transcripts read from disk (history) and live streams (chat)
  * are both converted to these shapes, so the UI renders every agent the same way.
@@ -17,6 +19,8 @@ export interface ChatMessage {
   blocks: ChatBlock[];
   /** True for messages from a subagent / side conversation. */
   sidechain?: boolean;
+  /** A user message sent while the agent was working (it reached the agent mid-turn). */
+  aside?: boolean;
   model?: string;
 }
 
@@ -57,14 +61,34 @@ export interface ContextFile {
   modifiedAt: string;
 }
 
+export interface ChatUsage {
+  contextTokens?: number;
+  contextWindow?: number;
+  /** Since this run started (Agenters started or resumed the chat). */
+  costUsd?: number;
+  model?: string;
+}
+
+export interface ChatTodo {
+  text: string;
+  status: "pending" | "in_progress" | "completed";
+}
+
 /** Events a ChatRun emits while the agent works. */
 export type ChatStreamEvent =
   | { type: "started"; sessionId: string; model?: string; cwd?: string; tools?: string[]; slashCommands?: string[]; skills?: string[] }
   | { type: "message"; message: ChatMessage }
   | { type: "delta"; messageId: string; text: string }
-  /** The agent wants to use a tool and needs a yes/no from the user (answer with ChatRun.answerPermission). */
-  | { type: "permission"; requestId: string; tool: string; summary: string; input: unknown }
+  /**
+   * The agent wants to use a tool and needs a yes/no from the user (answer with ChatRun.answerPermission), or,
+   * with `ask`, needs answers, a plan approval or a form filled in (an AskReply goes back with the "allow").
+   */
+  | { type: "permission"; requestId: string; tool: string; summary: string; input: unknown; ask?: AgentAsk }
   | { type: "turn_end"; ok: boolean; error?: string; costUsd?: number; durationMs?: number }
+  /** How full the context is (tokens the last request used, of the model's window) and what the run cost so far. */
+  | { type: "usage"; usage: ChatUsage }
+  /** The agent's own task list (Claude's TodoWrite, Codex's plan), whole each time it changes. */
+  | { type: "todos"; todos: ChatTodo[] }
   /** The permission mode now in effect (set by the user, or changed by the agent, e.g. on leaving plan mode); or why a change was refused. */
   | { type: "mode"; mode?: string; error?: string }
   | { type: "stderr"; text: string }

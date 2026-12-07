@@ -71,5 +71,5 @@ export const codexHooks: HooksCapability = {
   },
   normalize: normalizeCodexEvent,
   // Codex answers PermissionRequest hooks exactly like Claude Code: hookSpecificOutput.decision.behavior.
-  approvalOutput: (event, decision, message) => claudeHooks.approvalOutput!(event, decision, message),
+  approvalOutput: (event, decision, message, reply) => claudeHooks.approvalOutput!(event, decision, message, reply),
 };
