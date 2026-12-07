@@ -217,3 +217,27 @@
 .steps-list li.done .mark { color: var(--green); }
 .steps-list li.now { color: var(--text); font-weight: 700; }
 .steps-list li.failed { color: var(--red); }
+
+/* Graph: Agenters, projects, chats and subagents (GraphView). Edges in SVG, nodes as HTML on top. */
+.graph-box { height: calc(100vh - 13rem); min-height: 22rem; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.graph-fit { position: relative; }
+.graph-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.graph-canvas svg { position: absolute; inset: 0; overflow: visible; }
+.graph .edge { stroke-linecap: round; }
+.graph .edge.hub { stroke: hsl(var(--pill-h) 55% 55% / 0.55); stroke-width: 2px; }
+.graph .edge.chat { stroke: hsl(var(--pill-h) 55% 55% / 0.35); stroke-width: 1.5px; }
+.graph .edge.sub { stroke: var(--muted); stroke-width: 1px; stroke-dasharray: 3 3; opacity: 0.6; }
+.g-node { position: absolute; transform: translate(-50%, -50%); display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.g-hub { width: 3.5rem; height: 3.5rem; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 2px var(--border); cursor: default; }
+.g-hub svg, .g-hub img { width: 2.25rem; height: 2.25rem; }
+.g-project { gap: 0.25rem; }
+.g-project .g-dot { width: 1.125rem; height: 1.125rem; border-radius: 50%; background: hsl(var(--pill-h) 60% 52%); box-shadow: 0 0 0 4px hsl(var(--pill-h) 70% 60% / 0.2); }
+.g-project .g-label { position: absolute; top: 1.5rem; white-space: nowrap; font-size: 0.75rem; font-weight: 700; color: hsl(var(--pill-h) 45% 40%); background: var(--surface); padding: 0 0.25rem; border-radius: 4px; }
+:root[data-theme="dark"] .g-project .g-label { color: hsl(var(--pill-h) 75% 75%); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .g-project .g-label { color: hsl(var(--pill-h) 75% 75%); } }
+.g-chat { width: 2rem; height: 2rem; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1.5px hsl(var(--pill-h) 55% 60% / 0.6); }
+.g-chat.working, .g-chat.waiting { box-shadow: 0 0 0 2px var(--accent); }
+.g-chat:hover, .g-sub:hover { box-shadow: 0 0 0 2px var(--accent); }
+.g-sub { width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--muted); }
+.g-sub.working, .g-sub.waiting { background: var(--accent); }
+.g-more { font-size: 0.6875rem; font-weight: 700; color: var(--muted); cursor: default; }

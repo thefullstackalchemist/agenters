@@ -23,12 +23,13 @@ export function sessionRoutes(r: Router, ctx: DaemonContext) {
     };
   };
 
-  // ?active=1 returns only sessions with an agent running right now (working, waiting or in a terminal).
+  // ?active=1 returns only sessions with an agent running right now (working, waiting or in a terminal);
+  // ?subagents=1 includes subagents (each with parent_session_id), for the graph.
   r.get("/api/sessions", ({ url }) => {
     const p = url.searchParams;
     const active = p.get("active") === "1";
     let sessions = store
-      .listSessions({ q: p.get("q") ?? undefined, status: (p.get("status") ?? undefined) as never, agent: p.get("agent") ?? undefined, projectDir: p.getAll("project"), limit: Number(p.get("limit")) || 500 })
+      .listSessions({ q: p.get("q") ?? undefined, status: (p.get("status") ?? undefined) as never, agent: p.get("agent") ?? undefined, projectDir: p.getAll("project"), includeSubagents: p.get("subagents") === "1", limit: Number(p.get("limit")) || 500 })
       .map(ctx.decorate);
     if (active) sessions = sessions.filter((s) => isActive(s.activity));
     return { sessions };

@@ -15,6 +15,7 @@ export type Route =
   | { name: "new"; cwd?: string; agent?: string }
   | { name: "settings" }
   | { name: "activity" }
+  | { name: "graph" }
   | ScoutRoute;
 
 export function parseRoute(hash = location.hash): Route {
@@ -31,6 +32,7 @@ export function parseRoute(hash = location.hash): Route {
   if (n) return { name: "new", cwd: n[1] ? decodeURIComponent(n[1]) : undefined, agent: n[2] ? decodeURIComponent(n[2]) : undefined };
   if (h === "/settings") return { name: "settings" };
   if (h === "/activity") return { name: "activity" };
+  if (h === "/graph") return { name: "graph" };
   return parseScoutRoute(h) ?? { name: "list" };
 }
 

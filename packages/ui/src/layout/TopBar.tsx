@@ -36,6 +36,15 @@ export function TopBar({ api, route, connected }: { api: Api; route: Route; conn
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search chats, commands, files…" aria-label="Search across sessions" />
       </form>
       <nav className="top-nav" aria-label="Sections">
+        <a href="#/graph" className={`top-icon ${route.name === "graph" ? "on" : ""}`} title="Graph: projects, their chats and subagents" aria-label="Graph">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M10 10L4 5M10 10l6-5M10 10v6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="10" cy="10" r="2.6" fill="currentColor" />
+            <circle cx="4" cy="5" r="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+            <circle cx="16" cy="5" r="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+            <circle cx="10" cy="16.5" r="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          </svg>
+        </a>
         <a href="#/activity" className={route.name === "activity" ? "on" : ""}>
           Activity{unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}
         </a>

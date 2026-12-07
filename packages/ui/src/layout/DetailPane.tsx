@@ -1,3 +1,4 @@
+import { GraphView } from "../GraphView";
 import type { Api, Project } from "../api";
 import { go, type Route } from "../routes";
 import { SessionView } from "../SessionView";
@@ -39,6 +40,8 @@ function Page({ api, route, tick, projects, onChanged }: { api: Api; route: Rout
       return <SettingsView api={api} />;
     case "activity":
       return <ActivityView api={api} />;
+    case "graph":
+      return <GraphView api={api} tick={tick} />;
     case "scouts":
       return <ScoutsHome api={api} />;
     case "scout-new":

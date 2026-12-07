@@ -406,8 +406,9 @@ export class Api {
     return this.req<{ ok: boolean }>(`/api/scouts/${encodeURIComponent(id)}/conversations/${encodeURIComponent(cid)}/${action}`, { method: "POST" });
   }
 
-  sessions(params: { status?: string; projects?: string[]; agent?: string } = {}) {
+  sessions(params: { status?: string; projects?: string[]; agent?: string; subagents?: boolean } = {}) {
     const q = new URLSearchParams();
+    if (params.subagents) q.set("subagents", "1");
     if (params.status) q.set("status", params.status);
     if (params.agent) q.set("agent", params.agent);
     for (const p of params.projects ?? []) q.append("project", p);
