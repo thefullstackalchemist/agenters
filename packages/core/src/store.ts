@@ -77,6 +77,15 @@ export interface IngestResult {
 
 const likeEscape = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
+/** The project (git work tree) as it was when a turn started: a tree object in the project's own repo. */
+export interface Checkpoint {
+  at: string;
+  root: string;
+  tree: string;
+}
+
+const CHECKPOINTS_KEPT = 50;
+
 export class Store {
   readonly db: Database.Database;
 
@@ -110,6 +119,26 @@ export class Store {
       this.db.exec(`CREATE TABLE IF NOT EXISTS deleted_sessions (id TEXT PRIMARY KEY, deleted_at TEXT NOT NULL);`);
       this.db.pragma("user_version = 3");
     }
+    if (v < 4) {
+      // The project's files at the start of each turn (a git tree object), so a chat's changes can be shown and undone.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS checkpoints (session_id TEXT NOT NULL, at TEXT NOT NULL, root TEXT NOT NULL, tree TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS checkpoints_session ON checkpoints(session_id, at);`);
+      this.db.pragma("user_version = 4");
+    }
+  }
+
+  /** Record the start of a turn. Keeps the chat's first checkpoint and its latest CHECKPOINTS_KEPT. */
+  addCheckpoint(sessionId: string, cp: Checkpoint): void {
+    this.db.transaction(() => {
+      this.db.prepare("INSERT INTO checkpoints (session_id, at, root, tree) VALUES (?, ?, ?, ?)").run(sessionId, cp.at, cp.root, cp.tree);
+      const all = this.checkpoints(sessionId);
+      for (const old of all.slice(1, Math.max(1, all.length - CHECKPOINTS_KEPT))) this.db.prepare("DELETE FROM checkpoints WHERE session_id = ? AND at = ? AND tree = ?").run(sessionId, old.at, old.tree);
+    })();
+  }
+
+  /** A chat's checkpoints, oldest first. */
+  checkpoints(sessionId: string): Checkpoint[] {
+    return this.db.prepare("SELECT at, root, tree FROM checkpoints WHERE session_id = ? ORDER BY at, rowid").all(sessionId) as Checkpoint[];
   }
 
   isDeleted(id: string): boolean {
@@ -135,6 +164,7 @@ export class Store {
       this.db.prepare(`UPDATE sessions SET forked_from = NULL WHERE forked_from IN (${marks})`).run(...ids);
       this.db.prepare(`DELETE FROM access WHERE session_id IN (${marks})`).run(...ids);
       this.db.prepare(`DELETE FROM events WHERE session_id IN (${marks})`).run(...ids);
+      this.db.prepare(`DELETE FROM checkpoints WHERE session_id IN (${marks})`).run(...ids);
       // Children first (they reference their parent).
       for (const x of [...ids].reverse()) this.db.prepare("DELETE FROM sessions WHERE id = ?").run(x);
       const now = new Date().toISOString();

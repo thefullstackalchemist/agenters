@@ -39,6 +39,8 @@ export function ingestRoutes(r: Router, ctx: DaemonContext) {
     if (!result) return { ok: true }; // a chat the user deleted
     ctx.broadcast("event", { event: result.event, session: ctx.decorate(store.getSession(ev.sessionId)!) });
     if (ev.child) ctx.broadcast("session", store.getSession(ev.child.sessionId));
+    // A turn starting in a terminal: note the project's files (chats Agenters runs do this when they send).
+    if (ev.type === "prompt" && !driven && ev.session.kind === "session") void ctx.checkpoints.turnStarted(ev.sessionId, ev.cwd ?? store.getSession(ev.sessionId)?.cwd ?? undefined);
 
     // Chats Agenters drives ask through the chat process itself (ChatManager), so their hook only records.
     const hold = ev.approvable && adapter.hooks.approvalOutput && !driven && config.approvals.enabled && ctx.approverCount() > 0;

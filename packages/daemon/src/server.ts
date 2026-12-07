@@ -23,6 +23,8 @@ import { AutoFix } from "./githost/autofix.js";
 import { variantRoutes } from "./routes/variants.js";
 import { setVariantResolver } from "./services/projects.js";
 import { sessionRoutes } from "./routes/sessions.js";
+import { changesRoutes } from "./routes/changes.js";
+import { Checkpoints } from "./checkpoints.js";
 import { shellRoutes } from "./routes/shells.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { ScoutManager } from "./scouts/manager.js";
@@ -86,7 +88,8 @@ export function createDaemon(opts: DaemonOptions) {
       if (row) broadcast("event", { event: row, session: store.getSession(a.sessionId) });
     }
   });
-  const chats = new ChatManager(adapters, store, broadcast, (subject, signal) => approvals.wait(subject, CHAT_PERMISSION_TIMEOUT_SEC, signal));
+  const checkpoints = new Checkpoints(store, log);
+  const chats = new ChatManager(adapters, store, broadcast, (subject, signal) => approvals.wait(subject, CHAT_PERMISSION_TIMEOUT_SEC, signal), checkpoints);
   const live = new LiveTracker(adapters, () => chats.ownedPids(), log);
   live.watch(LIVE_WATCH_MS, () => clients.size > 0, (list) => broadcast("live", { count: list.length }));
   const paths = agentersPaths();
@@ -125,6 +128,7 @@ export function createDaemon(opts: DaemonOptions) {
     approverCount,
     approvals,
     chats,
+    checkpoints,
     live,
     usage,
     secrets,
@@ -179,6 +183,7 @@ export function createDaemon(opts: DaemonOptions) {
   agentRoutes(router, ctx);
   sessionRoutes(router, ctx);
   shellRoutes(router, ctx);
+  changesRoutes(router, ctx);
   chatRoutes(router, ctx);
   approvalRoutes(router, ctx);
   miscRoutes(router, ctx);

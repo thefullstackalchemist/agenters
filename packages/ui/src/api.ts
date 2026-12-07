@@ -6,7 +6,7 @@ export interface ChatModeInfo {
 }
 
 export type { ConnectionInfo, GitHostKind, GitHostKindInfo, RemoteEvent, RepoRef };
-import type { AgentAsk, AgentBrand, AgentShell, AskReply, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
+import type { AgentAsk, AgentBrand, AgentShell, ChangesScope, ChatChanges, AskReply, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
 export type { AgentBrand, AgentShell, ChatShells, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
 
 export interface ProviderTest {
@@ -486,6 +486,13 @@ export class Api {
   }
   shellTail(id: string, pid: number, bytes = 16_000) {
     return this.req<{ text: string | null; size: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/tail?bytes=${bytes}`);
+  }
+  /** What the chat changed in its project since its latest turn started, or its first. */
+  changes(id: string, scope: ChangesScope, summary = false) {
+    return this.req<ChatChanges>(`/api/sessions/${encodeURIComponent(id)}/changes?scope=${scope}${summary ? "&summary=1" : ""}`);
+  }
+  undoChanges(id: string, scope: ChangesScope, paths: string[]) {
+    return this.req<{ undone: string[] }>(`/api/sessions/${encodeURIComponent(id)}/changes/undo`, { method: "POST", body: JSON.stringify({ scope, paths }) });
   }
   stopShell(id: string, pid: number) {
     return this.req<{ ok: boolean; stopped: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/stop`, { method: "POST" });

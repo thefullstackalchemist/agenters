@@ -3,6 +3,7 @@ import { projectDirFor } from "./services/projects.js";
 import { readGitBranch } from "@agenters/core";
 import type { AgentAdapter, ApprovalDecision, AskReply, ChatAttachment, ChatRun, ChatStreamEvent, ChatTodo, ChatUsage, Store } from "@agenters/core";
 import type { ApprovalAnswer, ApprovalSubject } from "./approvals.js";
+import type { Checkpoints } from "./checkpoints.js";
 
 /** Ask the user (Approve / Deny in the UI, tray or island). Resolves undefined on timeout or abort. */
 export type AskPermission = (subject: ApprovalSubject, signal: AbortSignal) => Promise<ApprovalAnswer | undefined>;
@@ -33,6 +34,9 @@ interface Active {
   todos: ChatTodo[];
   /** Stop hearing this run's events (it was replaced). */
   off?: () => void;
+  cwd: string;
+  /** The project's files when a new chat's first turn started, recorded once the chat has an id. */
+  firstCheckpoint?: ReturnType<Checkpoints["snapshot"]>;
 }
 
 interface Queued extends QueuedMessage {
@@ -77,6 +81,7 @@ export class ChatManager {
     private store: Store,
     private broadcast: (type: string, data: unknown) => void,
     private askPermission?: AskPermission,
+    private checkpoints?: Checkpoints,
   ) {
     this.timer = setInterval(() => this.reap(), 60_000);
     this.timer.unref();
@@ -165,6 +170,7 @@ export class ChatManager {
     if (opts.mode && opts.mode !== (a.mode ?? "default")) a.run.setMode?.(opts.mode);
     a.busy = true;
     a.lastActivity = Date.now();
+    if (a.rowId) void this.checkpoints?.turnStarted(a.rowId, a.cwd);
     a.run.send(text, opts.attachments);
     this.broadcast("chat", { runKey: a.runKey, sessionId: a.rowId, event: { type: "user_sent", text, images: opts.attachments?.length ?? 0, queuedId: opts.id } });
   }
@@ -221,7 +227,10 @@ export class ChatManager {
     if (!avail.ok) throw new Error(avail.reason);
     const model = opts.model && opts.model !== "default" ? opts.model : undefined;
     const run = adapter.chat.start({ cwd: opts.cwd, resumeSessionId: opts.resumeExternalId, prompt: opts.text, attachments: opts.attachments, permissionMode: opts.mode, model, effort: opts.effort });
-    const active: Active = { runKey: crypto.randomUUID(), agent: opts.agent, rowId: opts.rowId, run, busy: true, lastActivity: Date.now(), abort: new AbortController(), allowTools: new Set(opts.allowTools), allowAll: false, onSession: opts.onSession, queue: [], model: opts.model, effort: opts.effort, usage: {}, todos: [] };
+    const active: Active = { runKey: crypto.randomUUID(), agent: opts.agent, rowId: opts.rowId, run, busy: true, lastActivity: Date.now(), abort: new AbortController(), allowTools: new Set(opts.allowTools), allowAll: false, onSession: opts.onSession, queue: [], model: opts.model, effort: opts.effort, usage: {}, todos: [], cwd: opts.cwd };
+    // The files before the agent starts on its first message (a new chat gets its id later, from "started").
+    if (opts.rowId) void this.checkpoints?.turnStarted(opts.rowId, opts.cwd);
+    else active.firstCheckpoint = this.checkpoints?.snapshot(opts.cwd);
     this.byKey.set(active.runKey, active);
     this.broadcast("chat", { runKey: active.runKey, sessionId: active.rowId, event: sent });
     active.off = run.on((ev) => this.onEvent(active, ev));
@@ -269,6 +278,8 @@ export class ChatManager {
       this.broadcast("session", this.store.getSession(a.rowId));
       a.onSession?.(a.rowId);
       a.onSession = undefined;
+      const rowId = a.rowId;
+      void a.firstCheckpoint?.then((snap) => snap && this.checkpoints?.record(rowId, snap));
     }
     if (ev.type === "permission") void this.onPermission(a, ev);
     if (ev.type === "turn_end") a.busy = false;

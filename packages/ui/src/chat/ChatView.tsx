@@ -12,6 +12,7 @@ import { mergeMessages } from "./model";
 import { SlashButton, slashItems } from "./SlashMenu";
 import { Transcript } from "./Transcript";
 import { Working } from "./Working";
+import { go } from "../routes";
 
 interface Props {
   api: Api;
@@ -117,6 +118,17 @@ export function ChatView({ api, session, onSessionChange }: Props) {
 
   const messages = useMemo(() => mergeMessages(transcript ?? [], liveMsgs), [transcript, liveMsgs]);
   const todos = useMemo(() => liveTodos ?? todosFromTranscript(messages), [liveTodos, messages]);
+  // After a turn: what it changed in the project, with a way to review (and undo) it in the Changes tab.
+  const [review, setReview] = useState<{ files: number; add: number; del: number } | null>(null);
+  useEffect(() => {
+    if (busy) return void setReview(null);
+    let live = true;
+    api.changes(session.id, "turn", true).then(
+      (d) => live && setReview(d.available && d.files.length ? { files: d.files.length + d.more, add: d.files.reduce((n, f) => n + f.add, 0), del: d.files.reduce((n, f) => n + f.del, 0) } : null),
+      () => {},
+    );
+    return () => void (live = false);
+  }, [api, session.id, busy, session.activity, session.last_seen]);
   const findFiles = useCallback((q: string) => api.files(session.id, q), [api, session.id]);
   const compact = () => {
     setError(null);
@@ -260,6 +272,11 @@ export function ChatView({ api, session, onSessionChange }: Props) {
         <>
         <div className="chat-status">
           <TodoPanel todos={todos} />
+          {review && (
+            <button type="button" className="review-btn" onClick={() => go.session(session.id, "changes")} title="See what the last turn changed, and undo any of it">
+              Review changes · {review.files} file{review.files === 1 ? "" : "s"} <span className="add">+{review.add}</span> <span className="del">−{review.del}</span>
+            </button>
+          )}
           <ContextMeter usage={usage} busy={busy} onCompact={session.chat?.active ? compact : undefined} />
         </div>
         {shellContext.length > 0 && (

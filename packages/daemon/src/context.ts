@@ -1,6 +1,7 @@
 import type { AgentAdapter, AgentersConfig, SecretStore, SessionActivity, SessionRow, Store } from "@agenters/core";
 import type { Approvals } from "./approvals.js";
 import type { ChatManager } from "./chats.js";
+import type { Checkpoints } from "./checkpoints.js";
 import type { LiveTracker } from "./services/live.js";
 import type { UsageService } from "./services/usage.js";
 import type { ConnectionsService } from "./githost/service.js";
@@ -29,6 +30,7 @@ export interface DaemonContext {
   approverCount: () => number;
   approvals: Approvals;
   chats: ChatManager;
+  checkpoints: Checkpoints;
   live: LiveTracker;
   usage: UsageService;
   /** OS keychain (macOS) or a private file: API keys and scout credentials. */
