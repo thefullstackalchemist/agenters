@@ -140,6 +140,8 @@ export interface ChatModel {
   description?: string;
   efforts?: string[];
   defaultEffort?: string;
+  /** Under "More models" (older or less common versions). */
+  more?: boolean;
 }
 
 /** A message sent while the agent was busy, waiting for its turn to end. */

@@ -363,3 +363,4 @@
 .rail-mode.changed .shells-btn { color: var(--agent-color, var(--accent)); border-color: var(--agent-color, var(--accent)); }
 .rail-mode.mode-plan .shells-btn { color: var(--green); border-color: var(--green); }
 .rail-mode.mode-full-access .shells-btn, .rail-mode.mode-bypassPermissions .shells-btn { color: var(--red); border-color: var(--red); }
+.rail-list .rail-more { display: block; font-size: 0.75rem; font-weight: 700; color: var(--muted); padding: 0.25rem 0.5rem; }

@@ -6,6 +6,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { AgentAsk, AskQuestion, AskReply, ChatAttachment, ChatModel, ChatTodo, ChatCapability, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent, ScoutRunOptions } from "@agenters/core";
 import { homeDir, platform } from "@agenters/core";
@@ -44,7 +45,7 @@ export const CLAUDE_MODES: ChatMode[] = [
   { id: "auto", label: "Auto", description: "Claude Code approves safe actions itself and asks about risky ones." },
 ];
 
-/** Claude Code's model aliases (`claude --help`, v2.1): each follows the latest model of its family. */
+/** Claude Code's model aliases (`claude --help`, v2.1), each following the latest of its family: the fallback list. */
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const CLAUDE_MODELS: ChatModel[] = [
   { id: "default", label: "Default", description: "Your plan's default model." },
@@ -53,6 +54,63 @@ export const CLAUDE_MODELS: ChatModel[] = [
   { id: "sonnet", label: "Sonnet", description: "Fast and capable.", efforts: EFFORTS },
   { id: "haiku", label: "Haiku", description: "Fastest, for simple tasks." },
 ];
+
+let modelCache: { at: number; models: Promise<ChatModel[]> } | undefined;
+
+/**
+ * The models Claude Code offers this account, as its /model picker lists them (aliases first, then "More
+ * models" such as older versions). Asked of a throwaway `claude` with the stream-json `initialize` request:
+ * no prompt, nothing saved, no user settings (so no hooks fire). Cached 10 minutes; the aliases if it fails.
+ */
+export function listClaudeModels(timeoutMs = 20_000): Promise<ChatModel[]> {
+  if (modelCache && Date.now() - modelCache.at < 10 * 60_000) return modelCache.models;
+  const models = askClaudeModels(timeoutMs).then((m) => (m.length ? m : (modelCache = undefined, CLAUDE_MODELS)));
+  modelCache = { at: Date.now(), models };
+  return models;
+}
+
+function askClaudeModels(timeoutMs: number): Promise<ChatModel[]> {
+  const bin = findClaude();
+  if (!bin) return Promise.resolve([]);
+  return new Promise((resolve) => {
+    const child = spawn(bin, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", ""], {
+      cwd: os.tmpdir(),
+      env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    const done = (m: ChatModel[]) => (clearTimeout(timer), child.kill(), resolve(m));
+    const timer = setTimeout(() => done([]), timeoutMs);
+    child.on("error", () => done([]));
+    child.on("exit", () => done([]));
+    let buf = "";
+    child.stdout.on("data", (d: Buffer) => {
+      buf += d.toString("utf8");
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        try {
+          const o = JSON.parse(line) as { type?: string; response?: { request_id?: string; response?: { models?: unknown } } };
+          if (o.type === "control_response" && o.response?.request_id === "models") done(claudeModelsFrom(o.response.response?.models));
+        } catch {
+          /* not JSON */
+        }
+      }
+    });
+    child.stdin.write(JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } }) + "\n");
+  });
+}
+
+/** The `models` of Claude Code's initialize response as ChatModels. */
+export function claudeModelsFrom(raw: unknown): ChatModel[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((m: Record<string, unknown>) => {
+    if (typeof m?.value !== "string" || typeof m.displayName !== "string") return [];
+    const efforts = m.supportsEffort === true && Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels.filter((e): e is string => typeof e === "string") : undefined;
+    return [{ id: m.value, label: m.displayName, description: typeof m.description === "string" ? m.description : undefined, efforts: efforts?.length ? efforts : undefined, more: m.overflow === true || undefined }];
+  });
+}
 
 /** Built-in tools a scout gets: read and search files, nothing else. */
 export const SCOUT_TOOLS = ["Read", "Grep", "Glob"];
@@ -312,7 +370,7 @@ class ClaudeChatRun implements ChatRun {
 }
 
 export const claudeChat: ChatCapability = {
-  models: async () => CLAUDE_MODELS,
+  models: () => listClaudeModels(),
   available() {
     const bin = findClaude();
     return bin ? { ok: true, command: bin } : { ok: false, reason: "Claude Code (`claude`) was not found. Install it or set AGENTERS_CLAUDE_BIN." };

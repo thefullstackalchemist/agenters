@@ -143,6 +143,8 @@ export interface ChatModel {
   description?: string;
   efforts?: string[];
   defaultEffort?: string;
+  /** Listed under "More models" (older or less common), as the agent's own picker does. */
+  more?: boolean;
 }
 
 /** A way of working the user can pick per chat (Claude Code: its permission modes). */

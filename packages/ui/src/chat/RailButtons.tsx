@@ -33,10 +33,19 @@ const effortLabel = (x: string) => (x === "xhigh" ? "Extra high" : x[0]!.toUpper
 
 /** The chat's model and reasoning effort. Applies from the next message. */
 export function ModelButton({ models, value, effort, onChange }: { models: ChatModel[]; value: string; effort?: string; onChange: (model: string, effort: string | undefined) => void }) {
+  const [showMore, setShowMore] = useState(false);
   if (models.length < 2) return null;
   const current = models.find((m) => m.id === value) ?? models[0]!;
   const efforts = current.efforts ?? [];
   const shownEffort = effort ?? current.defaultEffort;
+  const option = (m: ChatModel) => (
+    <li key={m.id}>
+      <button type="button" role="option" aria-selected={m.id === current.id} className={m.id === current.id ? "on" : ""} onClick={() => onChange(m.id, m.efforts?.includes(effort ?? "") ? effort : m.defaultEffort)}>
+        <span className="rail-name">{m.label}</span>
+        {m.description && <span className="rail-desc">{m.description}</span>}
+      </button>
+    </li>
+  );
   return (
     <RailButton icon={modelsIcon} title="Model" label={`Model: ${current.label}${shownEffort ? ` · ${effortLabel(shownEffort)} effort` : ""}`}>
       {() => (
@@ -46,14 +55,15 @@ export function ModelButton({ models, value, effort, onChange }: { models: ChatM
             <span className="rail-hint">Applies from your next message</span>
           </div>
           <ul className="rail-list" role="listbox" aria-label="Models">
-            {models.map((m) => (
-              <li key={m.id}>
-                <button type="button" role="option" aria-selected={m.id === current.id} className={m.id === current.id ? "on" : ""} onClick={() => onChange(m.id, m.efforts?.includes(effort ?? "") ? effort : m.defaultEffort)}>
-                  <span className="rail-name">{m.label}</span>
-                  {m.description && <span className="rail-desc">{m.description}</span>}
+            {models.filter((m) => !m.more).map(option)}
+            {models.some((m) => m.more) && (
+              <li>
+                <button type="button" className="rail-more" aria-expanded={showMore || !!current.more} onClick={() => setShowMore(!showMore)}>
+                  {showMore || current.more ? "▾" : "▸"} More models
                 </button>
               </li>
-            ))}
+            )}
+            {(showMore || current.more) && models.filter((m) => m.more).map(option)}
           </ul>
           {efforts.length > 0 && (
             <div className="model-effort" role="radiogroup" aria-label="Reasoning effort" title="How hard the model thinks before answering">

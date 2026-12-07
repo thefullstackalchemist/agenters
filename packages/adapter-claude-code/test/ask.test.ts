@@ -95,3 +95,22 @@ describe("Claude Code task list", () => {
     expect(todosOf(undefined)).toEqual([]);
   });
 });
+
+describe("Claude's model list", () => {
+  it("reads the initialize response's models: aliases, versions under More models, each with its own efforts", async () => {
+    const { claudeModelsFrom } = await import("../src/chat.js");
+    expect(
+      claudeModelsFrom([
+        { value: "opus", displayName: "Opus 5.5", description: "For complex work", supportsEffort: true, supportedEffortLevels: ["low", "high", "max"] },
+        { value: "claude-opus-4-8", displayName: "Opus 4.8", overflow: true, supportsEffort: true, supportedEffortLevels: ["low", "high"] },
+        { value: "claude-haiku-4-5-20251001", displayName: "Haiku 4.5", overflow: true, supportsThinkingOff: true },
+        { displayName: "no id" },
+      ]),
+    ).toEqual([
+      { id: "opus", label: "Opus 5.5", description: "For complex work", efforts: ["low", "high", "max"], more: undefined },
+      { id: "claude-opus-4-8", label: "Opus 4.8", description: undefined, efforts: ["low", "high"], more: true },
+      { id: "claude-haiku-4-5-20251001", label: "Haiku 4.5", description: undefined, efforts: undefined, more: true },
+    ]);
+    expect(claudeModelsFrom(undefined)).toEqual([]);
+  });
+});
