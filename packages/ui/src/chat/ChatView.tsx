@@ -1,4 +1,5 @@
 import { ShellsButton } from "./Shells";
+import { ModelButton } from "./ModelButton";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, type Api, type Approval, type ChatMessage, type ChatTodo, type ChatUsage, type QueuedMessage, type Session } from "../api";
 import { ContextMeter, TodoPanel, shellBlockText, splitShellContext, todosFromTranscript, useChatModel } from "./ChatExtras";
@@ -217,8 +218,8 @@ export function ChatView({ api, session, onSessionChange }: Props) {
 
   return (
     <div className="chat" style={{ "--agent-color": brand.color } as CSSProperties}>
-      {/* Under the "/" in the top-left corner: the shells this chat's agent has running. */}
-      <ShellsButton api={api} sessionId={session.id} />
+      {/* The chat's left column: "/" commands, then the shells its agent has running, then its model. */}
+      <div className="chat-rail">
       {(session.canChat || liveInTerminal) && (
         <SlashButton
           items={slash}
@@ -229,6 +230,9 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           }}
         />
       )}
+      <ShellsButton api={api} sessionId={session.id} />
+      {session.canChat && !liveInTerminal && <ModelButton models={chosen.models} value={chosen.model} effort={chosen.effort} onChange={chosen.change} />}
+      </div>
       <div
         className="chat-scroll"
         onScroll={(e) => {
@@ -297,7 +301,6 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           prefill={prefill}
           draftKey={session.id}
           mode={{ modes, value: mode, onChange: changeMode }}
-          model={{ models: chosen.models, value: chosen.model, effort: chosen.effort, onChange: chosen.change }}
           findFiles={findFiles}
         />
         </>

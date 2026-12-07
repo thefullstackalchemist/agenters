@@ -2,6 +2,7 @@ import { useAgents } from "../agents";
 import { AgentGlyph } from "../components/AgentGlyph";
 import { HubLogo } from "../components/HubLogo";
 import allAgentsIcon from "../assets/all-agents.png";
+import { MaskIcon } from "../components/MaskIcon";
 
 /** The tab for Agenters' own things (its chat, scouts, activity) rather than an agent's chats. */
 export const HUB_TAB = "agenters";
@@ -17,7 +18,7 @@ export function AgentTabs({ withChats, selected, onChange }: { withChats: string
   return (
     <nav className="agent-tabs" role="tablist" aria-label="Agents">
       <button role="tab" className={`agent-tab ${!selected ? "active" : ""}`} aria-selected={!selected} title="All agents" onClick={() => onChange(null)}>
-        <img src={allAgentsIcon} width={20} height={20} alt="" />
+        <MaskIcon src={allAgentsIcon} size={20} className="all-agents-icon" />
       </button>
       {shown.map((a) => (
         <button key={a.id} role="tab" className={`agent-tab ${selected === a.id ? "active" : ""}`} aria-selected={selected === a.id} title={a.displayName} onClick={() => onChange(a.id)}>

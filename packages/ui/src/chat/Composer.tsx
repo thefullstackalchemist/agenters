@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { stored } from "../storage";
-import type { ChatModeInfo, ChatModel } from "../api";
+import type { ChatModeInfo } from "../api";
 import { isImageFile, toAttachment, type ImageAttachment } from "../images";
 import { SlashList, filterSlash, type SlashItem } from "./SlashMenu";
 
@@ -35,7 +35,6 @@ export function Composer({
   prefill,
   draftKey,
   mode,
-  model,
   findFiles,
 }: {
   busy: boolean;
@@ -49,8 +48,6 @@ export function Composer({
   draftKey?: string;
   /** The agent's modes and the current one. Shift+Tab cycles them, as in Claude Code's terminal. */
   mode?: { modes: ChatModeInfo[]; value: string; onChange: (id: string) => void };
-  /** The models the agent offers, and the chat's model and effort (from the next message on). */
-  model?: { models: ChatModel[]; value: string; effort?: string; onChange: (model: string, effort: string | undefined) => void };
   /** Files in the chat's folder matching a query, for "@" mentions. */
   findFiles?: (q: string) => Promise<string[]>;
 }) {
@@ -258,7 +255,6 @@ export function Composer({
         }}
         aria-label="Message"
       />
-      {model && model.models.length > 1 && <ModelPicker {...model} />}
       {mode && mode.modes.length > 1 && <ModePicker {...mode} />}
       {busy && onStop ? (
         <button type="button" className="stop" onClick={onStop} title="Stop the current turn">
@@ -290,38 +286,5 @@ function ModePicker({ modes, value, onChange }: { modes: ChatModeInfo[]; value: 
         ))}
       </select>
     </label>
-  );
-}
-
-/** The chat's model, and its reasoning effort when the model has a choice. Applies from the next message. */
-function ModelPicker({ models, value, effort, onChange }: { models: ChatModel[]; value: string; effort?: string; onChange: (model: string, effort: string | undefined) => void }) {
-  const current = models.find((m) => m.id === value) ?? models[0]!;
-  const efforts = current.efforts ?? [];
-  return (
-    <span className="model-pick" title={`${current.label}${current.description ? `: ${current.description}` : ""} (applies from your next message)`}>
-      <label>
-        <span className="sr-only">Model</span>
-        <select value={current.id} onChange={(e) => { const m = models.find((x) => x.id === e.target.value)!; onChange(m.id, m.efforts?.includes(effort ?? "") ? effort : m.defaultEffort); }}>
-          {models.map((m) => (
-            <option key={m.id} value={m.id} title={m.description}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {efforts.length > 0 && (
-        <label title="Reasoning effort: how hard the model thinks before answering">
-          <span className="sr-only">Effort</span>
-          <select value={effort ?? current.defaultEffort ?? ""} onChange={(e) => onChange(current.id, e.target.value || undefined)}>
-            {!current.defaultEffort && <option value="">Effort: default</option>}
-            {efforts.map((x) => (
-              <option key={x} value={x}>
-                {x === "xhigh" ? "Extra high" : x[0]!.toUpperCase() + x.slice(1)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-    </span>
   );
 }
