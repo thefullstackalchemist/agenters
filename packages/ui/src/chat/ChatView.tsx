@@ -36,6 +36,9 @@ export function ChatView({ api, session, onSessionChange }: Props) {
   useEffect(() => setQueue(session.chat?.queue ?? []), [session.chat?.queue]);
   const bottom = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
+  const asksRef = useRef<HTMLDivElement>(null);
+  const seenAsks = useRef(new Set<string>());
   const slash = useMemo(() => slashItems(agent?.commands, agent?.commandCatalog), [agent]);
   const modes = agent?.modes ?? [];
   const [mode, setMode] = useState(session.chat?.mode ?? modes[0]?.id ?? "default");
@@ -124,6 +127,15 @@ export function ChatView({ api, session, onSessionChange }: Props) {
     if (stick.current) bottom.current?.scrollIntoView({ block: "end" });
   }, [messages.length, streamText, approvals.length]);
 
+  // A new question or approval needs the user: bring it into view even if they had scrolled up.
+  useEffect(() => {
+    const fresh = approvals.some((a) => !seenAsks.current.has(a.id));
+    approvals.forEach((a) => seenAsks.current.add(a.id));
+    if (!fresh) return;
+    stick.current = true;
+    asksRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [approvals]);
+
   const addLocal = (text: string) => setLiveMsgs((l) => [...l, { id: `local-${Date.now()}-${l.length}`, role: "user", ts: new Date().toISOString(), blocks: [{ type: "text", text }] }]);
 
   /** "!command": run it in the chat's folder now; its output goes to the agent with the next message. */
@@ -210,6 +222,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          setAtBottom(stick.current);
         }}
       >
         {transcript === null ? (
@@ -226,11 +239,18 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           </div>
         )}
         {busy && !streamText && <Working brand={brand} waiting={approvals.length > 0} />}
-        {approvals.map((a) => (
-          <ApprovalCard key={a.id} a={a} api={api} />
-        ))}
+        <div ref={asksRef} className="chat-asks">
+          {approvals.map((a) => (
+            <ApprovalCard key={a.id} a={a} api={api} />
+          ))}
+        </div>
         {error && <div className="chat-error">{error}</div>}
         {stderr && !busy && <pre className="chat-stderr">{stderr}</pre>}
+        {approvals.length > 0 && !atBottom && (
+          <button type="button" className="jump-ask" onClick={() => asksRef.current?.scrollIntoView({ block: "end", behavior: "smooth" })}>
+            {approvals.some((a) => a.ask) ? "Waiting for your answer" : "Waiting for your approval"} ↓
+          </button>
+        )}
         <div ref={bottom} />
       </div>
 

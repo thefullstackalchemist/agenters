@@ -57,6 +57,20 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
 
 /** `!` shell commands as a terminal block, `/` commands as a chip. */
 function SpecialMessage({ s, ts }: { s: Special; ts?: string }) {
+  if (s.kind === "notice")
+    return (
+      <div className="msg notice" role="note">
+        <span className="notice-label">{s.label}</span>
+        {s.summary && <span>{s.summary}</span>}
+        {ts && <time className="msg-time">{clock(ts)}</time>}
+        {s.detail && (
+          <details>
+            <summary>Details</summary>
+            <pre>{s.detail}</pre>
+          </details>
+        )}
+      </div>
+    );
   if (s.kind === "shell")
     return (
       <div className="msg user special">
