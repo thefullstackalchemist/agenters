@@ -56,7 +56,7 @@ export interface Session {
   scratchpad_dir: string | null;
   origin: "hook" | "history" | "agenters";
   live?: { pid: number; kind: string | null } | null;
-  chat?: { active: boolean; busy: boolean; mode?: string; queue?: QueuedMessage[] };
+  chat?: { active: boolean; busy: boolean; mode?: string; queue?: QueuedMessage[]; model?: string; effort?: string; usage?: ChatUsage; todos?: ChatTodo[] };
   canChat?: boolean;
   /** What the session is doing now, computed by the daemon (same everywhere in Agenters). */
   activity: SessionActivity;
@@ -117,6 +117,29 @@ export interface ContextFile {
   label: string;
   size: number;
   modifiedAt: string;
+}
+
+/** How full the chat's context is, and its cost so far (from the agent). */
+export interface ChatUsage {
+  contextTokens?: number;
+  contextWindow?: number;
+  costUsd?: number;
+  model?: string;
+}
+
+/** One item of the agent's own task list. */
+export interface ChatTodo {
+  text: string;
+  status: "pending" | "in_progress" | "completed";
+}
+
+/** A model a chat can use, and its reasoning efforts. */
+export interface ChatModel {
+  id: string;
+  label: string;
+  description?: string;
+  efforts?: string[];
+  defaultEffort?: string;
 }
 
 /** A message sent while the agent was busy, waiting for its turn to end. */
@@ -238,8 +261,24 @@ export class Api {
   contextFile(id: string, path: string) {
     return this.req<{ file: ContextFile; content: string | null; reason?: string }>(`/api/sessions/${encodeURIComponent(id)}/context/file?path=${encodeURIComponent(path)}`);
   }
-  chat(body: { sessionId?: string; cwd?: string; agent?: string; text: string; images?: { mediaType: string; data: string }[]; mode?: string }) {
+  chat(body: { sessionId?: string; cwd?: string; agent?: string; text: string; images?: { mediaType: string; data: string }[]; mode?: string; model?: string; effort?: string }) {
     return this.req<{ runKey: string; sessionId?: string }>("/api/chat", { method: "POST", body: JSON.stringify(body) });
+  }
+  /** Run a command in the chat's folder ("!" in the composer). */
+  runCommand(id: string, command: string) {
+    return this.req<{ stdout: string; stderr: string; code: number | null; timedOut: boolean }>(`/api/sessions/${encodeURIComponent(id)}/run`, { method: "POST", body: JSON.stringify({ command }) });
+  }
+  /** Files in the chat's folder matching `q` (for "@" mentions). */
+  files(id: string, q: string) {
+    return this.req<{ files: string[] }>(`/api/sessions/${encodeURIComponent(id)}/files?q=${encodeURIComponent(q)}`).then((r) => r.files);
+  }
+  /** Free up context: the agent summarizes the conversation so far. */
+  compact(id: string) {
+    return this.req<{ ok: boolean }>(`/api/chat/${encodeURIComponent(id)}/compact`, { method: "POST" });
+  }
+  /** The models an agent's chats can use (empty: no choice). */
+  models(agent: string) {
+    return this.req<{ models: ChatModel[]; error?: string }>(`/api/agents/${encodeURIComponent(agent)}/models`).then((r) => r.models);
   }
   /** Switch a running chat's mode now; `applied: false` means it isn't running (the mode goes with the next message). */
   setChatMode(sessionId: string, mode: string) {

@@ -83,3 +83,15 @@ describe("Claude Code questions and plans", () => {
     expect(out.hookSpecificOutput.decision.updatedInput.answers).toEqual({ "Q?": "A, B" });
   });
 });
+
+describe("Claude Code task list", () => {
+  it("reads TodoWrite's list", async () => {
+    const { todosOf } = await import("../src/chat.js");
+    expect(todosOf({ todos: [{ content: "a", status: "completed" }, { content: "b", status: "in_progress" }, { content: "c", status: "weird" }, { nope: 1 }] })).toEqual([
+      { text: "a", status: "completed" },
+      { text: "b", status: "in_progress" },
+      { text: "c", status: "pending" },
+    ]);
+    expect(todosOf(undefined)).toEqual([]);
+  });
+});

@@ -10,7 +10,11 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
     const texts = m.blocks.filter((b) => b.type === "text") as { text: string }[];
     const imgs = m.blocks.filter((b) => b.type === "image") as { src?: string }[];
     if (!texts.length && !imgs.length) return null; // tool results render inside their tool card
-    const special = !imgs.length ? parseSpecial(texts.map((t) => t.text).join("\n")) : null;
+    const joined = texts.map((t) => t.text).join("\n");
+    const special = !imgs.length ? parseSpecial(joined) : null;
+    // A message sent with "!" command outputs after it: the words, then a chip naming the commands.
+    const withShell = !special && /\n\n<bash-input>/.test(joined) ? joined.split(/\n\n(?=<bash-input>)/) : null;
+    const shellCmds = withShell ? withShell.slice(1).map((b) => /<bash-input>([\s\S]*?)<\/bash-input>/.exec(b)?.[1]?.trim() ?? "") : [];
     if (special === "hide") return null;
     if (special) return <SpecialMessage s={special} ts={m.ts} />;
     // Typed while the agent was working: it reached the agent mid-turn, so it sits inline where it landed.
@@ -29,7 +33,12 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
             {imgs.map((im, i) => (im.src ? <img key={i} src={im.src} alt="attached" /> : <span key={i} className="img-chip">🖼 image</span>))}
           </div>
         )}
-        {texts.length > 0 && <UserText text={texts.map((t) => t.text).join("\n")} />}
+        {texts.length > 0 && <UserText text={withShell ? withShell[0]! : joined} />}
+        {shellCmds.length > 0 && (
+          <span className="cmd-chip" title="Sent with this message">
+            + output of {shellCmds.map((c) => `!${c}`).join(", ")}
+          </span>
+        )}
         {m.ts && <time className="msg-time">{clock(m.ts)}</time>}
       </div>
     );

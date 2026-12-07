@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { stored } from "../storage";
-import type { ChatModeInfo } from "../api";
+import type { ChatModeInfo, ChatModel } from "../api";
 import { isImageFile, toAttachment, type ImageAttachment } from "../images";
 import { SlashList, filterSlash, type SlashItem } from "./SlashMenu";
 
@@ -35,6 +35,8 @@ export function Composer({
   prefill,
   draftKey,
   mode,
+  model,
+  findFiles,
 }: {
   busy: boolean;
   onSend: (t: string, images: ImageAttachment[]) => Promise<void>;
@@ -47,6 +49,10 @@ export function Composer({
   draftKey?: string;
   /** The agent's modes and the current one. Shift+Tab cycles them, as in Claude Code's terminal. */
   mode?: { modes: ChatModeInfo[]; value: string; onChange: (id: string) => void };
+  /** The models the agent offers, and the chat's model and effort (from the next message on). */
+  model?: { models: ChatModel[]; value: string; effort?: string; onChange: (model: string, effort: string | undefined) => void };
+  /** Files in the chat's folder matching a query, for "@" mentions. */
+  findFiles?: (q: string) => Promise<string[]>;
 }) {
   const [text, setText] = useState(() => loadDraft(draftKey).text);
   const [slashActive, setSlashActive] = useState(0);
@@ -65,6 +71,26 @@ export function Composer({
     setText(`/${it.name} `);
     setSlashClosed(true);
     ref.current?.focus();
+  };
+  // "@" followed by a path fragment (at the caret) lists matching files in the chat's folder.
+  const [caret, setCaret] = useState(0);
+  const at = findFiles ? /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret)) : null;
+  const atQuery = at ? at[1]! : null;
+  const [files, setFiles] = useState<string[]>([]);
+  const [fileActive, setFileActive] = useState(0);
+  useEffect(() => {
+    if (atQuery === null || !findFiles) return setFiles([]);
+    let live = true;
+    const t = window.setTimeout(() => void findFiles(atQuery).then((f) => live && (setFiles(f), setFileActive(0)), () => live && setFiles([])), 120);
+    return () => ((live = false), window.clearTimeout(t));
+  }, [atQuery, findFiles]);
+  const pickFile = (f: string) => {
+    const start = caret - (atQuery?.length ?? 0);
+    const next = `${text.slice(0, start)}${f} ${text.slice(caret)}`;
+    setText(next);
+    setFiles([]);
+    const pos = start + f.length + 1;
+    requestAnimationFrame(() => (ref.current?.setSelectionRange(pos, pos), setCaret(pos), ref.current?.focus()));
   };
   const [images, setImages] = useState<ImageAttachment[]>(() => loadDraft(draftKey).images);
   useEffect(() => saveDraft(draftKey, text, images), [draftKey, text, images]);
@@ -131,6 +157,19 @@ export function Composer({
           <SlashList items={slashMatches} active={slashActive} onPick={pickSlash} onHover={setSlashActive} />
         </div>
       )}
+      {atQuery !== null && files.length > 0 && (
+        <div className="slash-pop composer-slash">
+          <ul className="slash-list" role="listbox" aria-label="Files">
+            {files.map((f, i) => (
+              <li key={f}>
+                <button type="button" role="option" aria-selected={i === fileActive} className={`slash-item ${i === fileActive ? "active" : ""}`} onMouseDown={(e) => (e.preventDefault(), pickFile(f))} onMouseEnter={() => setFileActive(i)}>
+                  <span className="slash-name">@{f}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {(images.length > 0 || imgError) && (
         <div className="attachments">
           {images.map((img) => (
@@ -156,8 +195,10 @@ export function Composer({
         rows={1}
         value={text}
         placeholder={placeholder}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onChange={(e) => {
           setText(e.target.value);
+          setCaret(e.target.selectionStart);
           if (!e.target.value.startsWith("/")) setSlashClosed(false);
         }}
         onPaste={(e) => {
@@ -168,6 +209,24 @@ export function Composer({
           }
         }}
         onKeyDown={(e) => {
+          if (atQuery !== null && files.length) {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const d = e.key === "ArrowDown" ? 1 : -1;
+              setFileActive((n) => (n + d + files.length) % files.length);
+              return;
+            }
+            if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+              e.preventDefault();
+              pickFile(files[fileActive]!);
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setFiles([]);
+              return;
+            }
+          }
           if (slashQuery !== null && slashMatches.length) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
@@ -199,6 +258,7 @@ export function Composer({
         }}
         aria-label="Message"
       />
+      {model && model.models.length > 1 && <ModelPicker {...model} />}
       {mode && mode.modes.length > 1 && <ModePicker {...mode} />}
       {busy && onStop ? (
         <button type="button" className="stop" onClick={onStop} title="Stop the current turn">
@@ -230,5 +290,38 @@ function ModePicker({ modes, value, onChange }: { modes: ChatModeInfo[]; value: 
         ))}
       </select>
     </label>
+  );
+}
+
+/** The chat's model, and its reasoning effort when the model has a choice. Applies from the next message. */
+function ModelPicker({ models, value, effort, onChange }: { models: ChatModel[]; value: string; effort?: string; onChange: (model: string, effort: string | undefined) => void }) {
+  const current = models.find((m) => m.id === value) ?? models[0]!;
+  const efforts = current.efforts ?? [];
+  return (
+    <span className="model-pick" title={`${current.label}${current.description ? `: ${current.description}` : ""} (applies from your next message)`}>
+      <label>
+        <span className="sr-only">Model</span>
+        <select value={current.id} onChange={(e) => { const m = models.find((x) => x.id === e.target.value)!; onChange(m.id, m.efforts?.includes(effort ?? "") ? effort : m.defaultEffort); }}>
+          {models.map((m) => (
+            <option key={m.id} value={m.id} title={m.description}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {efforts.length > 0 && (
+        <label title="Reasoning effort: how hard the model thinks before answering">
+          <span className="sr-only">Effort</span>
+          <select value={effort ?? current.defaultEffort ?? ""} onChange={(e) => onChange(current.id, e.target.value || undefined)}>
+            {!current.defaultEffort && <option value="">Effort: default</option>}
+            {efforts.map((x) => (
+              <option key={x} value={x}>
+                {x === "xhigh" ? "Extra high" : x[0]!.toUpperCase() + x.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </span>
   );
 }

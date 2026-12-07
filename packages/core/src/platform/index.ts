@@ -2,7 +2,7 @@
  * The only module allowed to branch on the operating system.
  * Everything else asks this module for OS-specific values.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -263,4 +263,24 @@ export function listeningPorts(pids: number[]): Map<number, number[]> {
     /* lsof exits 1 when nothing listens */
   }
   return ports;
+}
+
+/**
+ * Run a command line in the user's shell (as typed after "!" in the composer): $SHELL -c on macOS/Linux,
+ * cmd /c on Windows. Output is capped; the process is killed after `timeoutMs`.
+ */
+export function runShellCommand(command: string, cwd: string, timeoutMs = 120_000, maxBytes = 64_000): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    const [bin, args] = isWindows() ? ["cmd.exe", ["/d", "/s", "/c", command]] : [process.env.SHELL || "/bin/sh", ["-c", command]];
+    const child = spawn(bin, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+    let stdout = "";
+    let stderr = "";
+    const cap = (s: string, add: string) => (s.length >= maxBytes ? s : (s + add).slice(0, maxBytes));
+    child.stdout.on("data", (d: Buffer) => (stdout = cap(stdout, d.toString("utf8"))));
+    child.stderr.on("data", (d: Buffer) => (stderr = cap(stderr, d.toString("utf8"))));
+    let timedOut = false;
+    const t = setTimeout(() => ((timedOut = true), child.kill()), timeoutMs);
+    child.on("error", (e) => (clearTimeout(t), resolve({ stdout, stderr: stderr + e.message, code: null, timedOut })));
+    child.on("close", (code) => (clearTimeout(t), resolve({ stdout, stderr, code, timedOut })));
+  });
 }

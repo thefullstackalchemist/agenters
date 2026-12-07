@@ -75,6 +75,8 @@ export interface ChatStartOptions {
   /** Images sent with the first message. */
   attachments?: ChatAttachment[];
   model?: string;
+  /** Reasoning effort, one of the model's `efforts`. */
+  effort?: string;
   permissionMode?: string;
   /** Extra env for the agent process (e.g. so its hooks can tell the daemon "this run is driven by Agenters"). */
   env?: Record<string, string>;
@@ -91,6 +93,13 @@ export interface ChatRun {
   answerPermission?(requestId: string, decision: "allow" | "deny", message?: string, reply?: AskReply): void;
   /** Switch the permission mode now, even mid-turn. The result arrives as a `mode` event. */
   setMode?(mode: string): void;
+  /**
+   * Use this model (and effort) from the next turn on. Returns false when the run can't switch in place, and
+   * the daemon restarts it (resuming the same conversation) with the new options instead.
+   */
+  setModel?(model: string | undefined, effort: string | undefined): boolean;
+  /** Summarize the conversation so far to free up context (Claude's /compact). */
+  compact?(): void;
   /** Stop the current turn but keep the session. */
   interrupt(): void;
   /** End the process. */
@@ -127,6 +136,15 @@ export interface ScoutRunOptions {
   model?: string;
 }
 
+/** A model the user can pick per chat, with the reasoning efforts it supports (none: no effort choice). */
+export interface ChatModel {
+  id: string;
+  label: string;
+  description?: string;
+  efforts?: string[];
+  defaultEffort?: string;
+}
+
 /** A way of working the user can pick per chat (Claude Code: its permission modes). */
 export interface ChatMode {
   id: string;
@@ -137,6 +155,8 @@ export interface ChatMode {
 export interface ChatCapability {
   /** Modes to offer, the default first. Switching mid-chat needs ChatRun.setMode. */
   modes?: ChatMode[];
+  /** Models to offer (the first is the agent's default), when the agent lets you choose. May ask the agent. */
+  models?(): Promise<ChatModel[]>;
   /** Whether the agent binary is available, with a reason when it isn't. */
   available(): { ok: true; command: string } | { ok: false; reason: string };
   start(opts: ChatStartOptions): ChatRun;

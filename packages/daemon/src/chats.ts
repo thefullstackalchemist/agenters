@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { projectDirFor } from "./services/projects.js";
 import { readGitBranch } from "@agenters/core";
-import type { AgentAdapter, ApprovalDecision, AskReply, ChatAttachment, ChatRun, ChatStreamEvent, Store } from "@agenters/core";
+import type { AgentAdapter, ApprovalDecision, AskReply, ChatAttachment, ChatRun, ChatStreamEvent, ChatTodo, ChatUsage, Store } from "@agenters/core";
 import type { ApprovalAnswer, ApprovalSubject } from "./approvals.js";
 
 /** Ask the user (Approve / Deny in the UI, tray or island). Resolves undefined on timeout or abort. */
@@ -24,12 +24,35 @@ interface Active {
   onSession?: (rowId: string | undefined) => void;
   /** Messages sent while the agent was busy, sent one per turn as each turn ends. */
   queue: Queued[];
+  /** The model and effort chosen for this chat (undefined: the agent's default). */
+  model?: string;
+  effort?: string;
+  /** Context and cost, as the agent last reported them. */
+  usage: ChatUsage;
+  /** The agent's own task list, as last reported. */
+  todos: ChatTodo[];
+  /** Stop hearing this run's events (it was replaced). */
+  off?: () => void;
 }
 
 interface Queued extends QueuedMessage {
   attachments?: ChatAttachment[];
   mode?: string;
   allowTools?: string[];
+  model?: string;
+  effort?: string;
+}
+
+/** What the UI shows for a running chat. */
+export interface ChatStatus {
+  active: boolean;
+  busy: boolean;
+  mode?: string;
+  queue: QueuedMessage[];
+  model?: string;
+  effort?: string;
+  usage?: ChatUsage;
+  todos?: ChatTodo[];
 }
 
 /** A message waiting for the agent to finish its turn (what the UI shows as "queued"). */
@@ -84,9 +107,22 @@ export class ChatManager {
     return [...this.byKey.values()].find((a) => a.rowId === rowId);
   }
 
-  status(rowId: string): { active: boolean; busy: boolean; mode?: string; queue: QueuedMessage[] } {
+  status(rowId: string): ChatStatus {
     const a = this.find(rowId);
-    return { active: !!a, busy: !!a?.busy, mode: a?.mode, queue: publicQueue(a?.queue ?? []) };
+    return { active: !!a, busy: !!a?.busy, mode: a?.mode, queue: publicQueue(a?.queue ?? []), model: a?.model, effort: a?.effort, usage: a?.usage, todos: a?.todos };
+  }
+
+  /** Free up context (the agent summarizes the conversation so far). Only between turns. */
+  compact(rowId: string): "ok" | "busy" | "unsupported" | "not running" {
+    const a = this.find(rowId);
+    if (!a) return "not running";
+    if (!a.run.compact) return "unsupported";
+    if (a.busy) return "busy";
+    a.busy = true;
+    a.lastActivity = Date.now();
+    a.run.compact();
+    this.broadcast("chat", { runKey: a.runKey, sessionId: a.rowId, event: { type: "user_sent", text: "/compact", images: 0 } });
+    return "ok";
   }
 
   /** Drop a queued message before it's sent. */
@@ -123,8 +159,9 @@ export class ChatManager {
     this.deliver(a, next.text, next);
   }
 
-  private deliver(a: Active, text: string, opts: { attachments?: ChatAttachment[]; mode?: string; allowTools?: string[]; id?: string }) {
+  private deliver(a: Active, text: string, opts: { attachments?: ChatAttachment[]; mode?: string; allowTools?: string[]; id?: string; model?: string; effort?: string }) {
     for (const t of opts.allowTools ?? []) a.allowTools.add(t);
+    if (opts.model !== undefined && (opts.model !== a.model || opts.effort !== a.effort) && a.run.setModel?.(opts.model, opts.effort)) (a.model = opts.model), (a.effort = opts.effort);
     if (opts.mode && opts.mode !== (a.mode ?? "default")) a.run.setMode?.(opts.mode);
     a.busy = true;
     a.lastActivity = Date.now();
@@ -155,14 +192,23 @@ export class ChatManager {
     resumeExternalId?: string;
     allowTools?: string[];
     mode?: string;
+    /** The model and effort for this message on (undefined: keep the chat's). */
+    model?: string;
+    effort?: string;
     onSession?: (rowId: string | undefined) => void;
   }): string {
     const sent = { type: "user_sent", text: opts.text, images: opts.attachments?.length ?? 0 };
-    const existing = opts.rowId ? this.find(opts.rowId) : undefined;
+    let existing = opts.rowId ? this.find(opts.rowId) : undefined;
+    // A new model or effort the run can't switch to in place: restart it on the same conversation, keeping what was allowed.
+    if (existing && !existing.busy && opts.model !== undefined && (opts.model !== existing.model || opts.effort !== existing.effort) && !existing.run.setModel?.(opts.model, opts.effort) && opts.resumeExternalId) {
+      opts = { ...opts, allowTools: [...existing.allowTools, ...(opts.allowTools ?? [])], mode: opts.mode ?? existing.mode };
+      this.release(existing.rowId!);
+      existing = undefined;
+    }
     if (existing) {
       // Busy: hold it until the turn ends, visibly, instead of slipping it into the agent mid-turn.
       if (existing.busy) {
-        existing.queue.push({ id: crypto.randomUUID(), text: opts.text, images: opts.attachments?.length ?? 0, at: new Date().toISOString(), attachments: opts.attachments, mode: opts.mode, allowTools: opts.allowTools });
+        existing.queue.push({ id: crypto.randomUUID(), text: opts.text, images: opts.attachments?.length ?? 0, at: new Date().toISOString(), attachments: opts.attachments, mode: opts.mode, allowTools: opts.allowTools, model: opts.model, effort: opts.effort });
         this.broadcastQueue(existing);
         return existing.runKey;
       }
@@ -173,11 +219,12 @@ export class ChatManager {
     if (!adapter?.chat) throw new Error(`${opts.agent} does not support chat`);
     const avail = adapter.chat.available();
     if (!avail.ok) throw new Error(avail.reason);
-    const run = adapter.chat.start({ cwd: opts.cwd, resumeSessionId: opts.resumeExternalId, prompt: opts.text, attachments: opts.attachments, permissionMode: opts.mode });
-    const active: Active = { runKey: crypto.randomUUID(), agent: opts.agent, rowId: opts.rowId, run, busy: true, lastActivity: Date.now(), abort: new AbortController(), allowTools: new Set(opts.allowTools), allowAll: false, onSession: opts.onSession, queue: [] };
+    const model = opts.model && opts.model !== "default" ? opts.model : undefined;
+    const run = adapter.chat.start({ cwd: opts.cwd, resumeSessionId: opts.resumeExternalId, prompt: opts.text, attachments: opts.attachments, permissionMode: opts.mode, model, effort: opts.effort });
+    const active: Active = { runKey: crypto.randomUUID(), agent: opts.agent, rowId: opts.rowId, run, busy: true, lastActivity: Date.now(), abort: new AbortController(), allowTools: new Set(opts.allowTools), allowAll: false, onSession: opts.onSession, queue: [], model: opts.model, effort: opts.effort, usage: {}, todos: [] };
     this.byKey.set(active.runKey, active);
     this.broadcast("chat", { runKey: active.runKey, sessionId: active.rowId, event: sent });
-    run.on((ev) => this.onEvent(active, ev));
+    active.off = run.on((ev) => this.onEvent(active, ev));
     return active.runKey;
   }
 
@@ -199,6 +246,7 @@ export class ChatManager {
   release(rowId: string): boolean {
     const a = this.find(rowId);
     if (!a) return false;
+    a.off?.(); // its late "exit" must not end the chat that replaces it
     a.abort.abort();
     a.run.close();
     this.byKey.delete(a.runKey);
@@ -225,6 +273,8 @@ export class ChatManager {
     if (ev.type === "permission") void this.onPermission(a, ev);
     if (ev.type === "turn_end") a.busy = false;
     if (ev.type === "mode" && ev.mode) a.mode = ev.mode;
+    if (ev.type === "usage") a.usage = { ...a.usage, ...Object.fromEntries(Object.entries(ev.usage).filter(([, v]) => v !== undefined)) };
+    if (ev.type === "todos") a.todos = ev.todos;
     if (ev.type === "exit") {
       a.onSession?.(undefined);
       a.onSession = undefined;

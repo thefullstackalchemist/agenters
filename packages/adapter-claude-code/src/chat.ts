@@ -7,7 +7,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { AgentAsk, AskQuestion, AskReply, ChatAttachment, ChatCapability, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent, ScoutRunOptions } from "@agenters/core";
+import type { AgentAsk, AskQuestion, AskReply, ChatAttachment, ChatModel, ChatTodo, ChatCapability, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent, ScoutRunOptions } from "@agenters/core";
 import { homeDir, platform } from "@agenters/core";
 import { toBlocks } from "./history.js";
 import { summarizeTool } from "./normalize.js";
@@ -27,7 +27,8 @@ function chatArgs(opts: ChatStartOptions): string[] {
   // the Agent SDK uses; it isn't documented for direct use, so the parsing below is defensive.
   const args = [...STREAM_ARGS, "--permission-prompt-tool", "stdio"];
   if (opts.resumeSessionId) args.push("--resume", opts.resumeSessionId);
-  if (opts.model) args.push("--model", opts.model);
+  if (opts.model && opts.model !== "default") args.push("--model", opts.model);
+  if (opts.effort) args.push("--effort", opts.effort);
   if (opts.permissionMode && opts.permissionMode !== "default") args.push("--permission-mode", opts.permissionMode);
   return args;
 }
@@ -41,6 +42,16 @@ export const CLAUDE_MODES: ChatMode[] = [
   { id: "acceptEdits", label: "Accept edits", description: "Edits files without asking; commands still ask." },
   { id: "plan", label: "Plan", description: "Reads and plans only; changes nothing until you approve the plan." },
   { id: "auto", label: "Auto", description: "Claude Code approves safe actions itself and asks about risky ones." },
+];
+
+/** Claude Code's model aliases (`claude --help`, v2.1): each follows the latest model of its family. */
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+export const CLAUDE_MODELS: ChatModel[] = [
+  { id: "default", label: "Default", description: "Your plan's default model." },
+  { id: "fable", label: "Fable", description: "The most capable model.", efforts: EFFORTS },
+  { id: "opus", label: "Opus", description: "Strong all-round, for complex work.", efforts: EFFORTS },
+  { id: "sonnet", label: "Sonnet", description: "Fast and capable.", efforts: EFFORTS },
+  { id: "haiku", label: "Haiku", description: "Fastest, for simple tasks." },
 ];
 
 /** Built-in tools a scout gets: read and search files, nothing else. */
@@ -66,6 +77,14 @@ export function scoutArgs(opts: ScoutRunOptions): string[] {
   if (opts.model) args.push("--model", opts.model);
   args.push("--append-system-prompt", opts.instructions);
   return args;
+}
+
+/** TodoWrite's list ({ todos: [{ content, status }] }). */
+export function todosOf(input: unknown): ChatTodo[] {
+  const list = (input as { todos?: unknown } | undefined)?.todos;
+  return (Array.isArray(list) ? (list as Record<string, unknown>[]) : []).flatMap((t) =>
+    typeof t.content === "string" ? [{ text: t.content, status: t.status === "completed" || t.status === "in_progress" ? t.status : "pending" } as ChatTodo] : [],
+  );
 }
 
 /** Claude's tools that need answers rather than a yes/no: its questions, and a plan to approve. */
@@ -97,6 +116,7 @@ class ClaudeChatRun implements ChatRun {
 
   constructor(bin: string, opts: ChatStartOptions, args: string[] = chatArgs(opts)) {
     this.sessionId = opts.resumeSessionId;
+    this.effort = opts.effort;
     const env: NodeJS.ProcessEnv = { ...process.env, ...opts.env, AGENTERS_DRIVEN: "1" };
     delete env.ELECTRON_RUN_AS_NODE; // the desktop app's runtime flag must not leak into Claude Code
     delete env.AGENTERS_UI_DIR; // daemon-internal settings; the agent and its tools don't need them
@@ -156,6 +176,21 @@ class ClaudeChatRun implements ChatRun {
     this.proc.stdin.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response } }) + "\n");
     // An approved plan leaves plan mode for "default"; the user may have picked another mode to go on in.
     if (decision === "allow" && reply?.mode && reply.mode !== "default") this.setMode(reply.mode);
+  }
+
+  private effort: string | undefined;
+  private lastModel: string | undefined;
+
+  /** The model switches in place (`set_model`, the Agent SDK's setModel); effort is fixed per process, so a new effort means a restart. */
+  setModel(model: string | undefined, effort: string | undefined): boolean {
+    if (!this.proc || this.proc.exitCode !== null || (effort ?? undefined) !== this.effort) return false;
+    this.proc.stdin.write(JSON.stringify({ type: "control_request", request_id: `model-${crypto.randomUUID()}`, request: { subtype: "set_model", model: model && model !== "default" ? model : undefined } }) + "\n");
+    return true;
+  }
+
+  /** Claude Code runs its built-in /compact when sent as a message. */
+  compact(): void {
+    this.send("/compact");
   }
 
   private modeRequests = new Set<string>();
@@ -234,8 +269,15 @@ class ClaudeChatRun implements ChatRun {
       }
       case "assistant":
       case "user": {
-        const msg = o.message as { content?: unknown; model?: string } | undefined;
+        const msg = o.message as { content?: unknown; model?: string; usage?: Record<string, number> } | undefined;
         const blocks = toBlocks(msg?.content);
+        if (o.type === "assistant" && !o.parent_tool_use_id) {
+          const u = msg?.usage;
+          // What this request sent plus what it wrote: the context the conversation now takes up.
+          if (u) this.emit({ type: "usage", usage: { contextTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0), model: msg?.model } });
+          if (msg?.model) this.lastModel = msg.model;
+          for (const b of blocks) if (b.type === "tool_use" && b.name === "TodoWrite") this.emit({ type: "todos", todos: todosOf(b.input) });
+        }
         if (!blocks.length) break;
         this.emit({
           type: "message",
@@ -243,7 +285,10 @@ class ClaudeChatRun implements ChatRun {
         });
         break;
       }
-      case "result":
+      case "result": {
+        const models = (o.modelUsage ?? {}) as Record<string, { contextWindow?: number }>;
+        const window = (this.lastModel && models[this.lastModel]?.contextWindow) || Math.max(0, ...Object.values(models).map((m) => m.contextWindow ?? 0)) || undefined;
+        this.emit({ type: "usage", usage: { contextWindow: window, costUsd: typeof o.total_cost_usd === "number" ? o.total_cost_usd : undefined } });
         this.emit({
           type: "turn_end",
           ok: o.is_error !== true && o.subtype === "success",
@@ -252,11 +297,13 @@ class ClaudeChatRun implements ChatRun {
           durationMs: typeof o.duration_ms === "number" ? o.duration_ms : undefined,
         });
         break;
+      }
     }
   }
 }
 
 export const claudeChat: ChatCapability = {
+  models: async () => CLAUDE_MODELS,
   available() {
     const bin = findClaude();
     return bin ? { ok: true, command: bin } : { ok: false, reason: "Claude Code (`claude`) was not found. Install it or set AGENTERS_CLAUDE_BIN." };

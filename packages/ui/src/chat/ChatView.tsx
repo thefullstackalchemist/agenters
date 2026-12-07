@@ -1,6 +1,7 @@
 import { ShellsButton } from "./Shells";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ApiError, type Api, type Approval, type ChatMessage, type QueuedMessage, type Session } from "../api";
+import { ApiError, type Api, type Approval, type ChatMessage, type ChatTodo, type ChatUsage, type QueuedMessage, type Session } from "../api";
+import { ContextMeter, TodoPanel, shellBlockText, todosFromTranscript, useChatModel } from "./ChatExtras";
 import { useAgents } from "../agents";
 import { Markdown } from "../markdown";
 import { shortPath } from "../format";
@@ -39,6 +40,12 @@ export function ChatView({ api, session, onSessionChange }: Props) {
   const modes = agent?.modes ?? [];
   const [mode, setMode] = useState(session.chat?.mode ?? modes[0]?.id ?? "default");
   useEffect(() => void (session.chat?.mode && setMode(session.chat.mode)), [session.chat?.mode]);
+  const chosen = useChatModel(api, session.agent, session.id, session.chat);
+  const [usage, setUsage] = useState<ChatUsage>(session.chat?.usage ?? {});
+  useEffect(() => setUsage(session.chat?.usage ?? {}), [session.chat?.usage]);
+  const [liveTodos, setLiveTodos] = useState<ChatTodo[] | undefined>(session.chat?.todos?.length ? session.chat.todos : undefined);
+  // Command outputs from "!" waiting to go to the agent with the next message (as in Claude Code's bash mode).
+  const [shellContext, setShellContext] = useState<string[]>([]);
   const changeMode = (id: string) => {
     setMode(id);
     api.setChatMode(session.id, id).catch((e: Error) => setError(e.message));
@@ -94,7 +101,11 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           window.clearTimeout(refetch);
           refetch = window.setTimeout(load, 400); // the transcript is written asynchronously
           onSessionChange();
-        } else if (ev.type === "stderr") setStderr((s) => (s + String(ev.text ?? "")).slice(-2000));
+        } else if (ev.type === "usage") {
+          const u = ev.usage as ChatUsage;
+          setUsage((x) => ({ ...x, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined)) }));
+        } else if (ev.type === "todos") setLiveTodos(ev.todos as ChatTodo[]);
+        else if (ev.type === "stderr") setStderr((s) => (s + String(ev.text ?? "")).slice(-2000));
       }
       if (type === "approval.pending" && d.sessionId === session.id) setApprovals((a) => [...a.filter((x) => x.id !== d.id), d]);
       if ((type === "approval.resolved" || type === "approval.expired") && d.sessionId === session.id) setApprovals((a) => a.filter((x) => x.id !== d.id));
@@ -102,20 +113,46 @@ export function ChatView({ api, session, onSessionChange }: Props) {
   }, [api, session.id, load, onSessionChange]);
 
   const messages = useMemo(() => mergeMessages(transcript ?? [], liveMsgs), [transcript, liveMsgs]);
+  const todos = useMemo(() => liveTodos ?? todosFromTranscript(messages), [liveTodos, messages]);
+  const findFiles = useCallback((q: string) => api.files(session.id, q), [api, session.id]);
+  const compact = () => {
+    setError(null);
+    api.compact(session.id).then(() => setBusy(true), (e: Error) => setError(e.message));
+  };
 
   useEffect(() => {
     if (stick.current) bottom.current?.scrollIntoView({ block: "end" });
   }, [messages.length, streamText, approvals.length]);
 
-  async function send(text: string, images: ImageAttachment[]) {
+  const addLocal = (text: string) => setLiveMsgs((l) => [...l, { id: `local-${Date.now()}-${l.length}`, role: "user", ts: new Date().toISOString(), blocks: [{ type: "text", text }] }]);
+
+  /** "!command": run it in the chat's folder now; its output goes to the agent with the next message. */
+  async function runBang(command: string) {
+    addLocal(shellBlockText(command));
+    try {
+      const r = await api.runCommand(session.id, command);
+      const block = shellBlockText(command, r);
+      addLocal(block.replace(/^<bash-input>[\s\S]*?<\/bash-input>\n/, ""));
+      setShellContext((c) => [...c, block]);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function send(typed: string, images: ImageAttachment[]) {
     setError(null);
     setStderr("");
+    if (typed.startsWith("!") && typed.length > 1 && !images.length) return runBang(typed.slice(1).trim());
+    // Your words first, then the "!" outputs (shown as a chip; each was shown in full when it ran).
+    const text = shellContext.length ? `${typed}\n\n${shellContext.join("\n\n")}` : typed;
+    const { model: pickedModel, effort } = chosen.chosen ? chosen : { model: undefined, effort: undefined };
     // While the agent works, the message waits in the queue (shown above the message box) until the turn ends.
     if (busy) {
-      await api.chat({ sessionId: session.id, text, images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })), mode }).catch((e: Error) => {
+      await api.chat({ sessionId: session.id, text, images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })), mode, model: pickedModel, effort }).catch((e: Error) => {
         setError(e.message);
         throw e;
       });
+      setShellContext([]);
       return;
     }
     const id = `local-${Date.now()}`;
@@ -129,7 +166,8 @@ export function ChatView({ api, session, onSessionChange }: Props) {
     setBusy(true);
     stick.current = true;
     try {
-      await api.chat({ sessionId: session.id, text, images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })), mode });
+      await api.chat({ sessionId: session.id, text, images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })), mode, model: pickedModel, effort });
+      setShellContext([]);
       onSessionChange();
     } catch (e) {
       setBusy(false);
@@ -200,16 +238,30 @@ export function ChatView({ api, session, onSessionChange }: Props) {
         <TerminalBanner pid={session.live!.pid} confirming={confirmTakeover} onConfirm={setConfirmTakeover} onTakeOver={takeOver} />
       ) : session.canChat ? (
         <>
+        <div className="chat-status">
+          <TodoPanel todos={todos} />
+          <ContextMeter usage={usage} busy={busy} onCompact={session.chat?.active ? compact : undefined} />
+        </div>
+        {shellContext.length > 0 && (
+          <div className="shell-pending">
+            Output of {shellContext.length} command{shellContext.length === 1 ? "" : "s"} goes with your next message.
+            <button type="button" className="ghost small" onClick={() => setShellContext([])}>
+              Don't send
+            </button>
+          </div>
+        )}
         {queue.length > 0 && <QueueStrip queue={queue} onRemove={(q) => api.unqueue(session.id, q.id).catch((e: Error) => setError(e.message))} onNow={(q) => api.sendQueuedNow(session.id, q.id).catch((e: Error) => setError(e.message))} />}
         <Composer
           busy={busy}
           onSend={send}
           onStop={() => api.interrupt(session.id)}
-          placeholder={`Message ${brand.displayName} in ${shortPath(session.cwd)} · / for commands`}
+          placeholder={`Message ${brand.displayName} in ${shortPath(session.cwd)} · / commands · @ files · ! run`}
           slash={slash}
           prefill={prefill}
           draftKey={session.id}
           mode={{ modes, value: mode, onChange: changeMode }}
+          model={{ models: chosen.models, value: chosen.model, effort: chosen.effort, onChange: chosen.change }}
+          findFiles={findFiles}
         />
         </>
       ) : (

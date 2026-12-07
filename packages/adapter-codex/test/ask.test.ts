@@ -54,3 +54,14 @@ describe("Codex questions and MCP forms", () => {
     expect(elicitationAsk({ serverName: "x", mode: "url", message: "Sign in", url: "https://x.test/auth", elicitationId: "e" })).toEqual({ kind: "url", source: "x", message: "Sign in", url: "https://x.test/auth" });
   });
 });
+
+describe("Codex plan steps", () => {
+  it("become a task list", async () => {
+    const { codexTodos } = await import("../src/chat.js");
+    expect(codexTodos([{ step: "Read", status: "completed" }, { step: "Edit", status: "inProgress" }, { step: "Test", status: "pending" }])).toEqual([
+      { text: "Read", status: "completed" },
+      { text: "Edit", status: "in_progress" },
+      { text: "Test", status: "pending" },
+    ]);
+  });
+});
