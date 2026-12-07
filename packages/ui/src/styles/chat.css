@@ -347,15 +347,19 @@
 
 /* The chat's left column of round buttons: "/" commands, running shells, model. */
 .chat-rail { position: absolute; top: 0.75rem; left: 0.875rem; z-index: 5; display: flex; flex-direction: column; gap: 0.5rem; }
-.model-panel { width: min(22rem, 70vw); }
-.model-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.125rem; max-height: 18rem; overflow: auto; }
-.model-list button { width: 100%; display: grid; gap: 1px; text-align: left; border: 1px solid transparent; background: none; border-radius: 0.5rem; padding: 0.375rem 0.5rem; cursor: pointer; }
-.model-list button:hover { background: var(--surface-2); }
-.model-list button.on { border-color: var(--agent-color, var(--accent)); background: var(--accent-soft); }
-.model-name { font-size: 0.8125rem; font-weight: 700; }
-.model-desc { font-size: 0.75rem; color: var(--muted); }
+.rail-panel { width: min(22rem, 70vw); }
+.rail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.125rem; max-height: 18rem; overflow: auto; }
+.rail-list button { width: 100%; display: grid; gap: 1px; text-align: left; border: 1px solid transparent; background: none; border-radius: 0.5rem; padding: 0.375rem 0.5rem; cursor: pointer; }
+.rail-list button:hover { background: var(--surface-2); }
+.rail-list button.on { border-color: var(--agent-color, var(--accent)); background: var(--accent-soft); }
+.rail-name { font-size: 0.8125rem; font-weight: 700; }
+.rail-desc { font-size: 0.75rem; color: var(--muted); }
 .model-effort { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 0.5rem; }
-.model-hint { font-size: 0.75rem; color: var(--muted); }
-.model-effort .model-hint { margin-right: 0.25rem; }
+.rail-hint { font-size: 0.75rem; color: var(--muted); }
+.model-effort .rail-hint { margin-right: 0.25rem; }
 .model-effort button { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 0.1875rem 0.625rem; font-size: 0.75rem; font-weight: 700; color: var(--muted); cursor: pointer; }
 .model-effort button.on { color: var(--agent-color, var(--accent)); border-color: var(--agent-color, var(--accent)); }
+/* A mode other than the usual one colours the mode button, as the old select did. */
+.rail-mode.changed .shells-btn { color: var(--agent-color, var(--accent)); border-color: var(--agent-color, var(--accent)); }
+.rail-mode.mode-plan .shells-btn { color: var(--green); border-color: var(--green); }
+.rail-mode.mode-full-access .shells-btn, .rail-mode.mode-bypassPermissions .shells-btn { color: var(--red); border-color: var(--red); }

@@ -47,7 +47,7 @@ export function Composer({
   /** Remember unsent text under this key (e.g. the session id). */
   draftKey?: string;
   /** The agent's modes and the current one. Shift+Tab cycles them, as in Claude Code's terminal. */
-  mode?: { modes: ChatModeInfo[]; value: string; onChange: (id: string) => void };
+  mode?: { modes: ChatModeInfo[]; value: string; onChange: (id: string) => void; /** False: Shift+Tab only (the chat shows modes elsewhere). */ picker?: boolean };
   /** Files in the chat's folder matching a query, for "@" mentions. */
   findFiles?: (q: string) => Promise<string[]>;
 }) {
@@ -255,7 +255,7 @@ export function Composer({
         }}
         aria-label="Message"
       />
-      {mode && mode.modes.length > 1 && <ModePicker {...mode} />}
+      {mode && mode.picker !== false && mode.modes.length > 1 && <ModePicker {...mode} />}
       {busy && onStop ? (
         <button type="button" className="stop" onClick={onStop} title="Stop the current turn">
           <svg viewBox="0 0 20 20" aria-hidden="true">

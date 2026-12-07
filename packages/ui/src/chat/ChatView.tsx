@@ -1,5 +1,5 @@
 import { ShellsButton } from "./Shells";
-import { ModelButton } from "./ModelButton";
+import { ModeButton, ModelButton } from "./RailButtons";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, type Api, type Approval, type ChatMessage, type ChatTodo, type ChatUsage, type QueuedMessage, type Session } from "../api";
 import { ContextMeter, TodoPanel, shellBlockText, splitShellContext, todosFromTranscript, useChatModel } from "./ChatExtras";
@@ -232,6 +232,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
       )}
       <ShellsButton api={api} sessionId={session.id} />
       {session.canChat && !liveInTerminal && <ModelButton models={chosen.models} value={chosen.model} effort={chosen.effort} onChange={chosen.change} />}
+      {session.canChat && !liveInTerminal && <ModeButton modes={modes} value={mode} onChange={changeMode} />}
       </div>
       <div
         className="chat-scroll"
@@ -300,7 +301,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           slash={slash}
           prefill={prefill}
           draftKey={session.id}
-          mode={{ modes, value: mode, onChange: changeMode }}
+          mode={{ modes, value: mode, onChange: changeMode, picker: false }}
           findFiles={findFiles}
         />
         </>
