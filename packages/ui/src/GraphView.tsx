@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
 import { ACTIVITY_LABEL, baseName, hueOf } from "@agenters/shared";
 import type { Api, Session } from "./api";
 import { useAgents } from "./agents";
@@ -13,30 +14,30 @@ const WINDOWS = [
   { key: "1w", label: "1 week", ms: 7 * 24 * 3600_000 },
   { key: "all", label: "All", ms: Infinity },
 ] as const;
-/** Chats drawn per project (most recent first); the rest become one "+N" node. */
+/** Chats drawn per project (most recent first), and subagents per chat; the rest become one "+N" node. */
 const PER_PROJECT = 12;
+const SUBS_SHOWN = 4;
 
-interface Placed {
-  x: number;
-  y: number;
-}
-interface ChatNode extends Placed {
-  s: Session;
-  subs: (Placed & { s: Session })[];
-}
-interface ProjectNode extends Placed {
-  dir: string;
-  name: string;
+type Kind = "hub" | "project" | "chat" | "sub" | "more";
+export interface GraphNode extends SimulationNodeDatum {
+  id: string;
+  kind: Kind;
+  /** Collision radius in px. */
+  r: number;
   hue: number;
-  chats: ChatNode[];
-  more?: Placed & { n: number };
+  session?: Session;
+  dir?: string;
+  label?: string;
+  count?: number;
+  x?: number;
+  y?: number;
 }
-
-const at = (r: number, a: number): Placed => ({ x: r * Math.cos(a), y: r * Math.sin(a) });
+type GraphLink = SimulationLinkDatum<GraphNode> & { kind: "hub" | "chat" | "sub"; hue: number; dist: number };
 
 /**
- * A radial layout, no physics: projects on the first ring, their chats on the second, subagents on the
- * third. Each project gets an arc in proportion to what hangs off it, so busy projects get room.
+ * A gravity layout (d3-force): Agenters pinned at the centre, projects pushed out from it, each project's
+ * chats pulled to their project and subagents to their chat, nothing overlapping. Run to rest up front
+ * (no animation), so the picture is stable. Busy chats show at most a few subagents plus a "+N" bubble.
  */
 export function layoutGraph(sessions: Session[]) {
   const subsOf = new Map<string, Session[]>();
@@ -44,51 +45,56 @@ export function layoutGraph(sessions: Session[]) {
   const byProject = new Map<string, Session[]>();
   for (const s of sessions) if (!s.parent_session_id) byProject.set(s.project_dir ?? "", [...(byProject.get(s.project_dir ?? "") ?? []), s]);
 
-  const groups = [...byProject].map(([dir, list]) => {
-    const recent = [...list].sort((a, b) => (a.last_seen < b.last_seen ? 1 : -1));
-    const shown = recent.slice(0, PER_PROJECT);
-    const weights = shown.map((s) => 1 + 0.5 * (subsOf.get(s.id)?.length ?? 0));
-    const hidden = recent.length - shown.length;
-    return { dir, shown, weights, hidden, weight: weights.reduce((a, b) => a + b, 0) + (hidden ? 1 : 0) };
-  });
-  groups.sort((a, b) => b.weight - a.weight);
-  const total = groups.reduce((a, g) => a + g.weight, 0) || 1;
-  const leaves = Math.max(total, 6);
-  // Rings grow with the number of things on them, so nodes don't overlap.
-  const r1 = Math.max(130, groups.length * 22);
-  const r2 = Math.max(r1 + 130, (leaves * 34) / (2 * Math.PI));
-  const r3 = r2 + 80;
+  const nodes: GraphNode[] = [{ id: "hub", kind: "hub", r: 34, hue: 0, fx: 0, fy: 0 }];
+  const links: GraphLink[] = [];
+  const recent = (list: Session[]) => [...list].sort((a, b) => (a.last_seen < b.last_seen ? 1 : -1));
+  for (const [dir, list] of byProject) {
+    const hue = hueOf(dir);
+    const p: GraphNode = { id: `p:${dir}`, kind: "project", r: 20, hue, dir, label: dir ? baseName(dir) : "No project" };
+    nodes.push(p);
+    links.push({ source: "hub", target: p.id, kind: "hub", hue, dist: 150 });
+    const sorted = recent(list);
+    for (const s of sorted.slice(0, PER_PROJECT)) {
+      const c: GraphNode = { id: s.id, kind: "chat", r: 20, hue, session: s };
+      nodes.push(c);
+      links.push({ source: p.id, target: c.id, kind: "chat", hue, dist: 70 });
+      const subs = recent(subsOf.get(s.id) ?? []);
+      for (const sub of subs.slice(0, SUBS_SHOWN)) {
+        nodes.push({ id: sub.id, kind: "sub", r: 8, hue, session: sub });
+        links.push({ source: c.id, target: sub.id, kind: "sub", hue, dist: 30 });
+      }
+      if (subs.length > SUBS_SHOWN) {
+        const n = subs.length - SUBS_SHOWN;
+        nodes.push({ id: `more:${s.id}`, kind: "more", r: 15, hue, count: n, label: `${n} more subagents`, session: s });
+        links.push({ source: c.id, target: `more:${s.id}`, kind: "sub", hue, dist: 34 });
+      }
+    }
+    if (sorted.length > PER_PROJECT) {
+      const n = sorted.length - PER_PROJECT;
+      nodes.push({ id: `more:${dir}`, kind: "more", r: 15, hue, count: n, label: `${n} older chats` });
+      links.push({ source: p.id, target: `more:${dir}`, kind: "chat", hue, dist: 70 });
+    }
+  }
 
-  let angle = -Math.PI / 2;
-  const projects: ProjectNode[] = groups.map((g) => {
-    const span = (2 * Math.PI * g.weight) / total;
-    const start = angle;
-    angle += span;
-    const unit = span / g.weight;
-    let a = start;
-    const chats: ChatNode[] = g.shown.map((s, i) => {
-      const w = g.weights[i]!;
-      const mid = a + (unit * w) / 2;
-      const subs = subsOf.get(s.id) ?? [];
-      const subSpan = Math.min(unit * w, 0.5);
-      const node: ChatNode = {
-        s,
-        ...at(r2, mid),
-        subs: subs.map((sub, j) => ({ s: sub, ...at(r3, mid - subSpan / 2 + (subSpan * (j + 0.5)) / subs.length) })),
-      };
-      a += unit * w;
-      return node;
-    });
-    return {
-      dir: g.dir,
-      name: g.dir ? baseName(g.dir) : "No project",
-      hue: hueOf(g.dir),
-      ...at(r1, start + span / 2),
-      chats,
-      more: g.hidden ? { n: g.hidden, ...at(r2, a + unit / 2) } : undefined,
-    };
-  });
-  return { projects, radius: r3 + 90 };
+  const charge: Record<Kind, number> = { hub: -600, project: -420, chat: -160, sub: -40, more: -80 };
+  forceSimulation(nodes)
+    .force("link", forceLink<GraphNode, GraphLink>(links).id((n) => n.id).distance((l) => l.dist).strength(0.9))
+    .force("charge", forceManyBody<GraphNode>().strength((n) => charge[n.kind]))
+    .force("collide", forceCollide<GraphNode>((n) => n.r + 6).iterations(2))
+    .force("x", forceX(0).strength(0.04))
+    .force("y", forceY(0).strength(0.04))
+    .stop()
+    .tick(320);
+
+  // Bounds, with room for project labels under their dots.
+  let minX = 0, minY = 0, maxX = 0, maxY = 0;
+  for (const n of nodes) {
+    minX = Math.min(minX, n.x! - n.r - 50);
+    maxX = Math.max(maxX, n.x! + n.r + 50);
+    minY = Math.min(minY, n.y! - n.r - 10);
+    maxY = Math.max(maxY, n.y! + n.r + 30);
+  }
+  return { nodes, links, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } };
 }
 
 /** Agenters at the centre, your projects around it, each project's chats (tagged by agent) and their subagents. */
@@ -107,7 +113,7 @@ export function GraphView({ api, tick }: { api: Api; tick: number }) {
     const roots = new Set(all.filter((s) => !s.parent_session_id && Date.parse(s.last_seen) >= since).map((s) => s.id));
     return all.filter((s) => roots.has(s.parent_session_id ?? s.id));
   }, [sessions, win]);
-  const { projects, radius } = useMemo(() => layoutGraph(inWindow), [inWindow]);
+  const { nodes, links, box: bounds } = useMemo(() => layoutGraph(inWindow), [inWindow]);
 
   // Fit the drawing to the pane.
   const box = useRef<HTMLDivElement>(null);
@@ -115,24 +121,25 @@ export function GraphView({ api, tick }: { api: Api; tick: number }) {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const fit = () => setScale(Math.min(1.4, (0.96 * Math.min(el.clientWidth, el.clientHeight || el.clientWidth)) / (2 * radius)));
+    const fit = () => setScale(Math.min(1.3, (0.96 * el.clientWidth) / bounds.w, (0.96 * (el.clientHeight || el.clientWidth)) / bounds.h));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [radius]);
+  }, [bounds.w, bounds.h]);
 
-  const chatCount = projects.reduce((a, p) => a + p.chats.length + (p.more?.n ?? 0), 0);
-  const subCount = projects.reduce((a, p) => a + p.chats.reduce((b, c) => b + c.subs.length, 0), 0);
-  const size = 2 * radius;
-  const pos = (p: Placed): CSSProperties => ({ left: radius + p.x, top: radius + p.y });
+  const projects = nodes.filter((n) => n.kind === "project").length;
+  const chats = inWindow.filter((s) => !s.parent_session_id).length;
+  const subs = inWindow.length - chats;
+  const pos = (n: GraphNode): CSSProperties => ({ left: n.x! - bounds.x, top: n.y! - bounds.y, "--pill-h": String(n.hue) } as CSSProperties);
+  const end = (v: string | number | GraphNode) => v as GraphNode;
 
   return (
     <article className="detail graph">
       <div className="activity-head">
         <h1>Graph</h1>
         <span className="muted small">
-          {projects.length} project{projects.length === 1 ? "" : "s"} · {chatCount} chat{chatCount === 1 ? "" : "s"} · {subCount} subagent{subCount === 1 ? "" : "s"}
+          {projects} project{projects === 1 ? "" : "s"} · {chats} chat{chats === 1 ? "" : "s"} · {subs} subagent{subs === 1 ? "" : "s"}
         </span>
       </div>
       <div className="row act-controls">
@@ -146,64 +153,64 @@ export function GraphView({ api, tick }: { api: Api; tick: number }) {
       </div>
       {sessions === null ? (
         <div className="empty">Loading…</div>
-      ) : !projects.length ? (
+      ) : projects === 0 ? (
         <div className="empty">No chats in this window.</div>
       ) : (
         <div className="graph-box" ref={box}>
-          <div className="graph-fit" style={{ width: size * scale, height: size * scale }}>
-          <div className="graph-canvas" style={{ width: size, height: size, transform: `scale(${scale})` }}>
-            <svg width={size} height={size} viewBox={`${-radius} ${-radius} ${size} ${size}`} aria-hidden="true">
-              {projects.map((p) => (
-                <g key={p.dir} style={{ "--pill-h": String(p.hue) } as CSSProperties}>
-                  <line className="edge hub" x1={0} y1={0} x2={p.x} y2={p.y} />
-                  {p.chats.map((c) => (
-                    <g key={c.s.id}>
-                      <line className="edge chat" x1={p.x} y1={p.y} x2={c.x} y2={c.y} />
-                      {c.subs.map((sub) => (
-                        <line key={sub.s.id} className="edge sub" x1={c.x} y1={c.y} x2={sub.x} y2={sub.y} />
-                      ))}
-                    </g>
-                  ))}
-                  {p.more && <line className="edge chat" x1={p.x} y1={p.y} x2={p.more.x} y2={p.more.y} />}
-                </g>
-              ))}
-            </svg>
-            <span className="g-node g-hub" style={pos({ x: 0, y: 0 })} title="Agenters">
-              <HubLogo />
-            </span>
-            {projects.map((p) => (
-              <div key={p.dir} style={{ "--pill-h": String(p.hue) } as CSSProperties}>
-                <button className="g-node g-project" style={pos(p)} title={p.dir || "Chats without a project"} onClick={() => p.dir && go.newChat(p.dir)}>
-                  <span className="g-dot" />
-                  <span className="g-label">{p.name}</span>
-                </button>
-                {p.chats.map((c) => {
-                  const brand = agents.brand(c.s.agent);
-                  const a = c.s.activity;
-                  return (
-                    <div key={c.s.id}>
-                      <button
-                        className={`g-node g-chat ${a}`}
-                        style={pos(c)}
-                        title={`${c.s.name ?? "Untitled chat"}\n${brand.displayName} · ${ACTIVITY_LABEL[a]} · ${timeAgo(c.s.last_seen)}`}
-                        onClick={() => go.session(c.s.id)}
-                      >
-                        <AgentGlyph brand={brand} size={20} active motion={a === "working" ? "spin" : a === "waiting" ? "breathe" : undefined} />
+          <div className="graph-fit" style={{ width: bounds.w * scale, height: bounds.h * scale }}>
+            <div className="graph-canvas" style={{ width: bounds.w, height: bounds.h, transform: `scale(${scale})` }}>
+              <svg width={bounds.w} height={bounds.h} viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} aria-hidden="true">
+                {links.map((l, i) => (
+                  <line key={i} className={`edge ${l.kind}`} style={{ "--pill-h": String(l.hue) } as CSSProperties} x1={end(l.source).x} y1={end(l.source).y} x2={end(l.target).x} y2={end(l.target).y} />
+                ))}
+              </svg>
+              {nodes.map((n) => {
+                switch (n.kind) {
+                  case "hub":
+                    return (
+                      <span key={n.id} className="g-node g-hub" style={pos(n)} title="Agenters">
+                        <HubLogo className="g-hub-logo" />
+                      </span>
+                    );
+                  case "project":
+                    return (
+                      <button key={n.id} className="g-node g-project" style={pos(n)} title={n.dir || "Chats without a project"} onClick={() => n.dir && go.newChat(n.dir)}>
+                        <span className="g-dot" />
+                        <span className="g-label">{n.label}</span>
                       </button>
-                      {c.subs.map((sub) => (
-                        <button key={sub.s.id} className={`g-node g-sub ${sub.s.activity}`} style={pos(sub)} title={`Subagent: ${sub.s.agent_type ?? sub.s.name ?? "subagent"} · ${ACTIVITY_LABEL[sub.s.activity]}`} onClick={() => go.session(sub.s.id)} />
-                      ))}
-                    </div>
-                  );
-                })}
-                {p.more && (
-                  <span className="g-node g-more" style={pos(p.more)} title={`${p.more.n} older chats in ${p.name}`}>
-                    +{p.more.n}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
+                    );
+                  case "chat": {
+                    const s = n.session!;
+                    const brand = agents.brand(s.agent);
+                    return (
+                      <button
+                        key={n.id}
+                        className={`g-node g-chat ${s.activity}`}
+                        style={pos(n)}
+                        title={`${s.name ?? "Untitled chat"}\n${brand.displayName} · ${ACTIVITY_LABEL[s.activity]} · ${timeAgo(s.last_seen)}`}
+                        onClick={() => go.session(s.id)}
+                      >
+                        <AgentGlyph brand={brand} size={20} active motion={s.activity === "working" ? "spin" : s.activity === "waiting" ? "breathe" : undefined} />
+                      </button>
+                    );
+                  }
+                  case "sub": {
+                    const s = n.session!;
+                    return <button key={n.id} className={`g-node g-sub ${s.activity}`} style={pos(n)} title={`Subagent: ${s.agent_type ?? s.name ?? "subagent"} · ${ACTIVITY_LABEL[s.activity]}`} onClick={() => go.session(s.id)} />;
+                  }
+                  case "more":
+                    return n.session ? (
+                      <button key={n.id} className="g-node g-more" style={pos(n)} title={`${n.label}: open the chat to see them all`} onClick={() => go.session(n.session!.id, "timeline")}>
+                        +{n.count}
+                      </button>
+                    ) : (
+                      <span key={n.id} className="g-node g-more" style={pos(n)} title={n.label}>
+                        +{n.count}
+                      </span>
+                    );
+                }
+              })}
+            </div>
           </div>
         </div>
       )}
