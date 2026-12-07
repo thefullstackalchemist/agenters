@@ -394,6 +394,18 @@ export class Store {
       .all() as { project_dir: string; sessions: number; last_seen: string }[];
   }
 
+  /** How many chats each agent has in each project. */
+  projectAgentCounts(): { project_dir: string; agent: string; sessions: number }[] {
+    return this.db
+      .prepare(`SELECT project_dir, agent, COUNT(*) AS sessions FROM sessions WHERE kind = 'session' AND project_dir IS NOT NULL GROUP BY project_dir, agent`)
+      .all() as { project_dir: string; agent: string; sessions: number }[];
+  }
+
+  /** How many chats each agent has. */
+  agentCounts(): { agent: string; sessions: number }[] {
+    return this.db.prepare(`SELECT agent, COUNT(*) AS sessions FROM sessions WHERE kind = 'session' GROUP BY agent ORDER BY sessions DESC`).all() as { agent: string; sessions: number }[];
+  }
+
   setGitBranch(id: string, branch: string): void {
     this.db.prepare("UPDATE sessions SET git_branch = ? WHERE id = ?").run(branch, id);
   }

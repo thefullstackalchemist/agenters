@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// A stand-in for Cursor's CLI in agent mode (`grok agent stdio`): a tiny ACP agent built with the ACP SDK.
+// It streams a reply, asks permission before its one tool call, and switches modes.
+import { Readable, Writable } from "node:stream";
+import { PROTOCOL_VERSION, agent, methods, ndJsonStream } from "@agentclientprotocol/sdk";
+
+if (process.argv[2] !== "agent" || process.argv[3] !== "stdio") process.exit(2);
+let mode = "default";
+const modes = { currentModeId: mode, availableModes: ["default", "plan", "ask"].map((id) => ({ id, name: id })) };
+const update = (client, sessionId, u) => client.notify(methods.client.session.update, { sessionId, update: u });
+
+agent({ name: "fake-grok" })
+  .onRequest(methods.agent.initialize, () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: { loadSession: true } }))
+  .onRequest(methods.agent.session.new, () => ({ sessionId: "s-new", modes }))
+  .onRequest(methods.agent.session.load, async ({ params, client }) => {
+    // A loaded session replays its history first.
+    await update(client, params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old reply" } });
+    return { modes };
+  })
+  .onRequest(methods.agent.session.setMode, async ({ params, client }) => {
+    if (params.modeId === "nope") throw new Error("Unknown mode");
+    mode = params.modeId;
+    await update(client, params.sessionId, { sessionUpdate: "current_mode_update", currentModeId: mode });
+    return {};
+  })
+  .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
+    const id = params.sessionId;
+    const said = params.prompt.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join(" ");
+    await update(client, id, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "pondering" } });
+    await update(client, id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `You said: ${said}.` } });
+    await update(client, id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: " Writing it." } });
+    const toolCall = { toolCallId: "t1", title: "Write hello.txt", kind: "edit", status: "pending", rawInput: { path: "hello.txt" } };
+    await update(client, id, { sessionUpdate: "tool_call", ...toolCall });
+    const answer = await client.request(methods.client.session.requestPermission, {
+      sessionId: id,
+      toolCall,
+      options: [
+        { optionId: "yes", name: "Allow", kind: "allow_once" },
+        { optionId: "always", name: "Always", kind: "allow_always" },
+        { optionId: "no", name: "Reject", kind: "reject_once" },
+      ],
+    });
+    const allowed = answer.outcome.outcome === "selected" && answer.outcome.optionId === "yes";
+    await update(client, id, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: allowed ? "completed" : "failed", content: [{ type: "content", content: { type: "text", text: allowed ? "wrote 5 bytes" : "rejected" } }] });
+    await update(client, id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: allowed ? `Done (${mode}).` : "Skipped." } });
+    return { stopReason: "end_turn" };
+  })
+  .connect(ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));

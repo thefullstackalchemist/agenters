@@ -1,0 +1,22 @@
+{
+  "name": "@agenters/adapter-cursor",
+  "version": "1.4.0",
+  "description": "Agenters plug-in for Cursor",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.7.0",
+    "@agenters/adapter-claude-code": "workspace:*",
+    "@agenters/core": "workspace:*",
+    "zod": "4.6.6"
+  }
+}

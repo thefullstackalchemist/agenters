@@ -2,7 +2,7 @@
 
 An open-source, local-only control plane for AI coding agent sessions.
 
-Agenters records every **Claude Code** session through hooks into a local SQLite database, imports your past sessions, and lets you **talk to Claude from Agenters instead of the terminal**. It runs as a local web UI or a macOS menu-bar app with a notch island. Agents are plug-ins (Claude Code is built in; Cursor, Codex and others can be added), and nothing leaves your machine: no cloud, no telemetry, no accounts.
+Agenters records every **Claude Code** session through hooks into a local SQLite database, imports your past sessions, and lets you **talk to Claude from Agenters instead of the terminal**. It runs as a local web UI or a macOS menu-bar app with a notch island. Agents are plug-ins (Claude Code, Cursor and Codex are built in; others can be added), and nothing leaves your machine: no cloud, no telemetry, no accounts.
 
 - **Chat**: open any session and keep talking. Replies stream in, tool calls show as collapsible cards, and permission prompts appear inline as **Approve / Deny**. No `claude --resume`, no new terminal.
 - **Projects bar**: every folder you've used Claude in (grouped by git root), as filters at the top.
@@ -116,7 +116,7 @@ Claude Code ──hook (Node, async, fail-open)──▶ daemon 127.0.0.1:<port>
 
 ### Adapters (plug-ins)
 
-Each agent is an `AgentAdapter` with optional capabilities: `hooks`, `access`, `history`, `live`, `chat`, `context`. The UI only shows a feature for a session when its adapter provides it. Claude Code ships as `@agenters/adapter-claude-code`; other agents are loaded from `plugins` in `~/.agenters/config.json`. See [docs/PLUGINS.md](docs/PLUGINS.md) for how to write one (for example a Cursor or Codex adapter).
+Each agent is an `AgentAdapter` with optional capabilities: `hooks`, `access`, `history`, `live`, `chat`, `context`, `usage`. The UI only shows a feature for a session when its adapter provides it. Claude Code, Cursor and Codex ship as `@agenters/adapter-claude-code`, `@agenters/adapter-cursor` and `@agenters/adapter-codex`; other agents are loaded from `plugins` in `~/.agenters/config.json`. See [docs/PLUGINS.md](docs/PLUGINS.md) for how to write one.
 
 ### Chatting from Agenters
 

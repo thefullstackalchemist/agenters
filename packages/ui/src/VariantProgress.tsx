@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { VariantStep } from "@agenters/shared";
 import type { Api, VariantInfo } from "./api";
-import { go } from "./App";
+import { go } from "./routes";
 import { useAgents } from "./agents";
 import { shortPath } from "./format";
 
@@ -99,7 +99,7 @@ export function VariantProgress({ api, id }: { api: Api; id: string }) {
           <button onClick={() => api.discardVariant(v.id, false).then(go.home, (e: Error) => setError(e.message))}>Dismiss</button>
         )}
         {v.status === "active" && !v.pendingChat && !v.sessionId && (
-          <button className="primary" onClick={() => (location.hash = `/new/${encodeURIComponent(v.path)}`)}>
+          <button className="primary" onClick={() => go.newChat(v.path)}>
             Start a chat in this copy
           </button>
         )}

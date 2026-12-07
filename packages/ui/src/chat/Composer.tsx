@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { stored } from "../storage";
 import type { ChatModeInfo } from "../api";
 import { isImageFile, toAttachment, type ImageAttachment } from "../images";
 import { SlashList, filterSlash, type SlashItem } from "./SlashMenu";
@@ -11,11 +12,7 @@ function loadDraft(key: string | undefined): { text: string; images: ImageAttach
   if (!key) return { text: "", images: [] };
   const mem = drafts.get(key);
   if (mem) return mem;
-  try {
-    return { text: localStorage.getItem(DRAFT_PREFIX + key) ?? "", images: [] };
-  } catch {
-    return { text: "", images: [] };
-  }
+  return { text: stored.get(DRAFT_PREFIX + key) ?? "", images: [] };
 }
 /** Put text into a composer's draft (e.g. a scout finding handed to a new chat). */
 export function setDraft(key: string, text: string) {
@@ -25,12 +22,7 @@ function saveDraft(key: string | undefined, text: string, images: ImageAttachmen
   if (!key) return;
   if (text || images.length) drafts.set(key, { text, images });
   else drafts.delete(key);
-  try {
-    if (text) localStorage.setItem(DRAFT_PREFIX + key, text);
-    else localStorage.removeItem(DRAFT_PREFIX + key);
-  } catch {
-    /* storage blocked */
-  }
+  stored.set(DRAFT_PREFIX + key, text || null);
 }
 
 export function Composer({

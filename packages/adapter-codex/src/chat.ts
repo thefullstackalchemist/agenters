@@ -1,0 +1,284 @@
+/**
+ * Chat with Codex from Agenters through `codex app-server`. One process per chat: thread/start (or
+ * thread/resume to continue one), turn/start per message. Codex streams item/* notifications (the reply as
+ * deltas, commands, file changes) and ends each turn with turn/completed. When a command or a file change
+ * needs your yes/no, it asks with a request that waits for the answer.
+ */
+import crypto from "node:crypto";
+import type { ChatAttachment, ChatCapability, ChatMessage, ChatMode, ChatRun, ChatStartOptions, ChatStreamEvent } from "@agenters/core";
+import { AppServer, findCodex } from "./appserver.js";
+
+type Json = Record<string, unknown>;
+
+/** Codex's approval presets: how far it may go on its own (its /approvals). */
+export const CODEX_MODES: ChatMode[] = [
+  { id: "auto", label: "Auto", description: "Works in this folder; asks before going outside it or online" },
+  { id: "read-only", label: "Read only", description: "Reads and answers; asks before changing anything" },
+  { id: "full-access", label: "Full access", description: "No sandbox and no questions. Use with care" },
+];
+
+/** The thread settings and per-turn policy for a mode. */
+export function modeSettings(mode: string | undefined) {
+  switch (mode) {
+    case "read-only":
+      return { approvalPolicy: "on-request", sandbox: "read-only", sandboxPolicy: { type: "readOnly", networkAccess: false } };
+    case "full-access":
+      return { approvalPolicy: "never", sandbox: "danger-full-access", sandboxPolicy: { type: "dangerFullAccess" } };
+    default:
+      return {
+        approvalPolicy: "on-request",
+        sandbox: "workspace-write",
+        sandboxPolicy: { type: "workspaceWrite", writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false },
+      };
+  }
+}
+
+const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+
+/** A thread item as the tool call Agenters shows: name and input. Undefined for items that aren't tools. */
+export function toolOf(item: Json): { name: string; input: unknown } | undefined {
+  switch (item.type) {
+    case "commandExecution":
+      return { name: "Bash", input: { command: item.command, cwd: item.cwd } };
+    case "fileChange": {
+      const files = Array.isArray(item.changes) ? (item.changes as Json[]).map((c) => String(c.path)) : [];
+      return { name: "Edit", input: { file_path: files[0], files } };
+    }
+    case "mcpToolCall":
+      return { name: `mcp__${str(item.server) ?? "mcp"}__${str(item.tool) ?? "tool"}`, input: item.arguments ?? {} };
+    case "dynamicToolCall":
+      return { name: str(item.tool) ?? "Tool", input: item.arguments ?? {} };
+    case "webSearch":
+      return { name: "WebSearch", input: { query: item.query } };
+    default:
+      return undefined;
+  }
+}
+
+/** What a finished tool item showed, and whether it failed. */
+export function resultOf(item: Json): { content: string; isError: boolean } {
+  const failed = item.status === "failed" || item.status === "declined";
+  switch (item.type) {
+    case "commandExecution":
+      return { content: str(item.aggregatedOutput) ?? "", isError: failed || (typeof item.exitCode === "number" && item.exitCode !== 0) };
+    case "fileChange":
+      return { content: Array.isArray(item.changes) ? (item.changes as Json[]).map((c) => str(c.diff) ?? String(c.path)).join("\n") : "", isError: failed };
+    case "mcpToolCall": {
+      const err = str((item.error as Json | null)?.message);
+      return { content: err ?? JSON.stringify((item.result as Json | null)?.content ?? ""), isError: !!err || failed };
+    }
+    case "dynamicToolCall":
+      return { content: JSON.stringify(item.contentItems ?? ""), isError: item.success === false || failed };
+    default:
+      return { content: "", isError: failed };
+  }
+}
+
+export class CodexChatRun implements ChatRun {
+  sessionId: string | undefined;
+  private listeners = new Set<(ev: ChatStreamEvent) => void>();
+  private server?: AppServer;
+  private ready: Promise<void>;
+  private queue: Promise<void> = Promise.resolve();
+  private mode: string;
+  /** The turn in progress, and how to end the wait for it. */
+  private turn?: { id?: string; started: number; done: (ev: { ok: boolean; error?: string }) => void };
+  private permissions = new Map<string, (decision: "allow" | "deny") => void>();
+  /** The reply being streamed, per item id (its text so far). */
+  private replies = new Map<string, string>();
+
+  constructor(bin: string, private opts: ChatStartOptions, version = "1") {
+    this.mode = opts.permissionMode && CODEX_MODES.some((m) => m.id === opts.permissionMode) ? opts.permissionMode : "auto";
+    this.ready = this.open(bin, version);
+    this.ready.catch((e: Error) => this.emit({ type: "turn_end", ok: false, error: `Codex didn't start: ${e.message}` }));
+    if (opts.prompt) this.send(opts.prompt, opts.attachments);
+  }
+
+  /** The process Agenters started for this chat; undefined when it joined Codex's shared server. */
+  get pid() {
+    return this.server?.child?.pid;
+  }
+
+  private async open(bin: string, version: string) {
+    const server = (this.server = await AppServer.open(bin, { cwd: this.opts.cwd, env: { ...this.opts.env, AGENTERS_DRIVEN: "1" } }));
+    server.child?.stderr.on("data", (c: Buffer) => this.emit({ type: "stderr", text: c.toString("utf8") }));
+    server.onClose = () => {
+      this.turn?.done({ ok: false, error: "Codex stopped." });
+      this.emit({ type: "exit", code: server.child?.exitCode ?? null });
+    };
+    server.onNotification = (m, p) => this.onNotification(m, p);
+    server.onRequest = (m, p) => this.onRequest(m, p);
+    await server.initialize(version);
+    const { approvalPolicy, sandbox } = modeSettings(this.mode);
+    const common = { cwd: this.opts.cwd, approvalPolicy, sandbox, ...(this.opts.model ? { model: this.opts.model } : {}) };
+    const res = this.opts.resumeSessionId
+      ? await this.server!.request<{ thread: { id: string }; model?: string }>("thread/resume", { threadId: this.opts.resumeSessionId, ...common, excludeTurns: true })
+      : await this.server!.request<{ thread: { id: string }; model?: string }>("thread/start", common);
+    this.sessionId = res.thread.id;
+    this.emit({ type: "started", sessionId: res.thread.id, cwd: this.opts.cwd, model: res.model });
+    this.emit({ type: "mode", mode: this.mode });
+  }
+
+  private onNotification(method: string, p: Json) {
+    if (p.threadId && p.threadId !== this.sessionId) return; // another chat (a subagent's, or the shared server's others)
+    const item = p.item as Json | undefined;
+    switch (method) {
+      case "turn/started":
+        if (this.turn) this.turn.id = str((p.turn as Json | undefined)?.id);
+        return;
+      case "item/agentMessage/delta": {
+        const id = String(p.itemId);
+        this.replies.set(id, (this.replies.get(id) ?? "") + String(p.delta ?? ""));
+        this.emit({ type: "delta", messageId: id, text: String(p.delta ?? "") });
+        return;
+      }
+      case "item/started": {
+        const t = item && toolOf(item);
+        if (t) this.message("assistant", [{ type: "tool_use", id: String(item!.id), name: t.name, input: t.input }]);
+        return;
+      }
+      case "item/completed": {
+        if (!item) return;
+        const id = String(item.id);
+        if (item.type === "agentMessage") {
+          const text = str(item.text) ?? this.replies.get(id) ?? "";
+          this.replies.delete(id);
+          if (text) this.message("assistant", [{ type: "text", text }], id);
+        } else if (item.type === "reasoning") {
+          const text = [...((item.summary as string[]) ?? []), ...((item.content as string[]) ?? [])].join("\n\n");
+          if (text) this.message("assistant", [{ type: "thinking", text }], id);
+        } else if (toolOf(item)) {
+          const r = resultOf(item);
+          this.message("user", [{ type: "tool_result", toolUseId: id, content: r.content, isError: r.isError }]);
+        }
+        return;
+      }
+      case "turn/completed": {
+        const turn = (p.turn ?? {}) as Json;
+        const error = str((turn.error as Json | null)?.message);
+        this.turn?.done({ ok: turn.status === "completed" || turn.status === "interrupted", error: error ?? (turn.status === "failed" ? "Codex couldn't finish." : undefined) });
+        return;
+      }
+      case "error":
+        if (p.willRetry === false) this.emit({ type: "stderr", text: str((p.error as Json | undefined)?.message) ?? "Codex reported an error." });
+        return;
+    }
+  }
+
+  /** Codex asks before acting: a command, a file change, or more permissions. Waits for Approve / Deny. */
+  private async onRequest(method: string, p: Json): Promise<unknown> {
+    // On the shared server, another chat's question is for whoever has that chat open: never answer it.
+    const thread = p.threadId ?? p.conversationId;
+    if (thread && thread !== this.sessionId) return new Promise(() => {});
+    const ask = (tool: string, summary: string, input: unknown) =>
+      new Promise<"allow" | "deny">((resolve) => {
+        const requestId = crypto.randomUUID();
+        this.permissions.set(requestId, resolve);
+        this.emit({ type: "permission", requestId, tool, summary, input });
+      });
+    switch (method) {
+      case "item/commandExecution/requestApproval": {
+        const d = await ask("Bash", str(p.command) ?? str(p.reason) ?? "Run a command", { command: p.command, cwd: p.cwd, reason: p.reason });
+        return { decision: d === "allow" ? "accept" : "decline" };
+      }
+      case "item/fileChange/requestApproval": {
+        const d = await ask("Edit", str(p.reason) ?? "Change files", { reason: p.reason, grantRoot: p.grantRoot });
+        return { decision: d === "allow" ? "accept" : "decline" };
+      }
+      case "item/permissions/requestApproval": {
+        const d = await ask("Permissions", str(p.reason) ?? "More access", p.permissions);
+        return { permissions: d === "allow" ? (p.permissions ?? {}) : {}, scope: "turn" };
+      }
+      // The older names of the same two questions.
+      case "execCommandApproval": {
+        const cmd = Array.isArray(p.command) ? (p.command as string[]).join(" ") : "";
+        const d = await ask("Bash", cmd || "Run a command", { command: cmd, cwd: p.cwd, reason: p.reason });
+        return { decision: d === "allow" ? "approved" : { denied: { rejection: "Denied from Agenters" } } };
+      }
+      case "applyPatchApproval": {
+        const d = await ask("Edit", str(p.reason) ?? "Change files", { files: Object.keys((p.fileChanges as Json) ?? {}) });
+        return { decision: d === "allow" ? "approved" : { denied: { rejection: "Denied from Agenters" } } };
+      }
+      case "item/tool/requestUserInput":
+        return { answers: {} };
+      case "mcpServer/elicitation/request":
+        return { action: "decline", content: null, _meta: null };
+      default:
+        throw new Error(`${method} isn't supported by Agenters`);
+    }
+  }
+
+  private message(role: ChatMessage["role"], blocks: ChatMessage["blocks"], id: string = crypto.randomUUID()) {
+    this.emit({ type: "message", message: { id, role, ts: new Date().toISOString(), blocks } });
+  }
+
+  send(text: string, attachments: ChatAttachment[] = []) {
+    // One turn at a time, in order: each waits for the previous turn/completed.
+    this.queue = this.queue.then(async () => {
+      try {
+        await this.ready;
+        const started = Date.now();
+        const ended = new Promise<{ ok: boolean; error?: string }>((done) => (this.turn = { started, done }));
+        const { approvalPolicy, sandboxPolicy } = modeSettings(this.mode);
+        const input = [
+          ...attachments.map((a) => ({ type: "image", url: `data:${a.mediaType};base64,${a.data}` })),
+          { type: "text", text, text_elements: [] },
+        ];
+        const res = await this.server!.request<{ turn?: { id?: string } }>("turn/start", { threadId: this.sessionId, input, approvalPolicy, sandboxPolicy });
+        if (this.turn && !this.turn.id) this.turn.id = res.turn?.id;
+        const r = await ended;
+        this.emit({ type: "turn_end", ok: r.ok, error: r.error, durationMs: Date.now() - started });
+      } catch (e) {
+        this.emit({ type: "turn_end", ok: false, error: (e as Error).message });
+      } finally {
+        this.turn = undefined;
+      }
+    });
+  }
+
+  answerPermission(requestId: string, decision: "allow" | "deny") {
+    this.permissions.get(requestId)?.(decision);
+    this.permissions.delete(requestId);
+  }
+
+  /** Takes effect from the next message (Codex applies the policy per turn). */
+  setMode(mode: string) {
+    if (!CODEX_MODES.some((m) => m.id === mode)) return this.emit({ type: "mode", error: `Codex has no "${mode}" mode.` });
+    this.mode = mode;
+    this.emit({ type: "mode", mode });
+  }
+
+  interrupt() {
+    for (const [id, answer] of this.permissions) (answer("deny"), this.permissions.delete(id));
+    if (this.sessionId && this.turn?.id) void this.server!.request("turn/interrupt", { threadId: this.sessionId, turnId: this.turn.id }).catch(() => {});
+  }
+
+  close() {
+    // Leaving the shared server: stop following this chat there first (the terminal keeps it open).
+    const s = this.server;
+    if (s && !s.child && this.sessionId) void s.request("thread/unsubscribe", { threadId: this.sessionId }).catch(() => {}).finally(() => s.close());
+    else s?.close();
+  }
+
+  on(listener: (ev: ChatStreamEvent) => void) {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private emit(ev: ChatStreamEvent) {
+    for (const l of this.listeners) l(ev);
+  }
+}
+
+export const codexChat: ChatCapability = {
+  modes: CODEX_MODES,
+  available() {
+    const bin = findCodex();
+    return bin ? { ok: true, command: bin } : { ok: false, reason: "Codex isn't installed. Install it with: npm i -g @openai/codex" };
+  },
+  start(opts) {
+    const bin = findCodex();
+    if (!bin) throw new Error("Codex isn't installed.");
+    return new CodexChatRun(bin, opts);
+  },
+};

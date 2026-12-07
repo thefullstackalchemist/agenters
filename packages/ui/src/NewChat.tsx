@@ -2,41 +2,30 @@ import { useEffect, useState } from "react";
 import type { Api, Project } from "./api";
 import { Composer } from "./chat/Composer";
 import { shortPath } from "./format";
-import { go } from "./App";
+import { go } from "./routes";
+import { useStoredString } from "./storage";
 import { useAgents } from "./agents";
 import { goVariant } from "./VariantProgress";
 
 const IGNORED_KEY = "agenters.variant.withIgnored";
 
 /** Start a brand-new conversation in a project folder. */
-export function NewChat({ api, projects, project }: { api: Api; projects: Project[]; project: string | null }) {
+export function NewChat({ api, projects, project, agent: initialAgent }: { api: Api; projects: Project[]; project: string | null; agent?: string }) {
   const [cwd, setCwd] = useState(project ?? projects[0]?.project_dir ?? "");
   const [custom, setCustom] = useState(!!project && !projects.some((p) => p.project_dir === project));
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const chatAgents = useAgents().list.filter((a) => a.capabilities.chat);
-  const [agentId, setAgentId] = useState<string | undefined>();
+  const [agentId, setAgentId] = useState<string | undefined>(initialAgent);
   const agent = chatAgents.find((a) => a.id === agentId) ?? chatAgents[0];
   const name = agent?.displayName ?? "The agent";
   const [mode, setMode] = useState<string | undefined>();
   const [asVariant, setAsVariant] = useState(false);
   const [branch, setBranch] = useState("");
   const [from, setFrom] = useState("");
-  const [withIgnored, setWithIgnored] = useState(() => {
-    try {
-      return localStorage.getItem(IGNORED_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  const chooseIgnored = (on: boolean) => {
-    setWithIgnored(on);
-    try {
-      localStorage.setItem(IGNORED_KEY, on ? "1" : "0");
-    } catch {
-      /* private window: just not remembered */
-    }
-  };
+  const [ignored, setIgnored] = useStoredString(IGNORED_KEY);
+  const withIgnored = ignored === "1";
+  const chooseIgnored = (on: boolean) => setIgnored(on ? "1" : "0");
   const [branches, setBranches] = useState<{ current?: string; branches: string[] } | null>(null);
   useEffect(() => {
     setBranches(null);

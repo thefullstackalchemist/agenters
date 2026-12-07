@@ -113,7 +113,7 @@ function setIsland(on: boolean) {
 function refreshSettings() {
   tray.setSettings({
     daemon: client.up ? `Daemon: 127.0.0.1:${client.config.port}` : "Daemon not running",
-    hooks: BUILTIN_ADAPTERS.filter((a) => a.hooks).map((a) => ({ name: a.displayName, installed: a.hooks!.isInstalled(), install: () => installHooks(a) })),
+    hooks: BUILTIN_ADAPTERS.filter((a) => a.hooks && (a.hooks.present?.() ?? true)).map((a) => ({ name: a.displayName, installed: a.hooks!.isInstalled(), install: () => installHooks(a) })),
     approvals: {
       enabled: client.config.approvals.enabled,
       set: (on) => void client.send<{ approvals: typeof client.config.approvals }>("PATCH", "/api/config", { approvals: { enabled: on } }).then(refreshSettings),

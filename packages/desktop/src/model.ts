@@ -91,11 +91,16 @@ export class DesktopModel {
 
   async refreshUsage(force = false): Promise<void> {
     const r = await this.client.get<{ usage: UsageState | null }>(`/api/usage${force ? "?refresh=1" : ""}`);
-    if (r?.usage) this.setUsage(r.usage);
+    if (r?.usage) this.setUsage(r.usage, true);
     else this.emit();
   }
 
-  setUsage(u: UsageState): void {
+  /** The agent the panel shows usage for: the main one, as /api/usage reports it. */
+  private usageAgent?: string;
+
+  setUsage(u: UsageState, main = false): void {
+    if (main) this.usageAgent = u.agent;
+    else if (this.usageAgent && u.agent !== this.usageAgent) return; // another agent's usage (e.g. Cursor's)
     this.usage = { limits: u.info?.limits ?? this.usage.limits, at: u.info?.fetchedAt ?? u.at, error: u.error };
     this.emit();
   }

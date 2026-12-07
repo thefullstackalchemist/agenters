@@ -5,8 +5,23 @@ import { useAgents } from "./agents";
 import { AgentGlyph } from "./components/AgentGlyph";
 import { UsageRow } from "./components/UsageBars";
 
-/** Plan usage from the agent (e.g. Claude Code's /usage): compact bars in the header, details on click. */
-export function UsageMeter({ api }: { api: Api }) {
+/** Every agent that reports plan usage gets its own logo meter in the header. */
+export function UsageMeters({ api }: { api: Api }) {
+  const agents = useAgents().list.filter((a) => a.capabilities.usage);
+  return (
+    <>
+      {agents.map((a, i) => (
+        <UsageMeter key={a.id} api={api} agent={a.id} quietErrors={i > 0} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * One agent's plan usage (Claude Code's /usage, Cursor's `grok usage`): its logo drains as the plan is used,
+ * details on click. `quietErrors`: hide it while it only has an error (e.g. Cursor's CLI not signed in).
+ */
+export function UsageMeter({ api, agent, quietErrors = false }: { api: Api; agent: string; quietErrors?: boolean }) {
   const [usage, setUsage] = useState<UsageState | null>(null);
   const [open, setOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -15,9 +30,9 @@ export function UsageMeter({ api }: { api: Api }) {
   const agentName = agents.get(usage?.agent ?? "")?.displayName ?? "the agent";
 
   useEffect(() => {
-    api.usage().then(setUsage, () => {});
-    return api.subscribe((type, data) => type === "usage" && setUsage(data as UsageState));
-  }, [api]);
+    api.usage(false, agent).then(setUsage, () => {});
+    return api.subscribe((type, data) => type === "usage" && (data as UsageState).agent === agent && setUsage(data as UsageState));
+  }, [api, agent]);
 
   useEffect(() => {
     if (!open) return;
@@ -27,9 +42,9 @@ export function UsageMeter({ api }: { api: Api }) {
   }, [open]);
 
   const limits = usage?.info?.limits ?? [];
-  if (!usage || (!limits.length && !usage.error && !usage.info?.raw)) return null;
-  // The logo drains by the limit closest to running out; hover lists them all.
-  const worst = limits.reduce<(typeof limits)[number] | undefined>((w, l) => (!w || l.percent > w.percent ? l : w), undefined);
+  if (!usage || (!limits.length && !usage.info?.raw && (!usage.error || quietErrors))) return null;
+  // The logo shows the current session when there is one (the limit you run into first); the tooltip and popup have the rest.
+  const shown = limits.find((l) => /session/i.test(l.label)) ?? limits[0];
   const summary = limits.length
     ? `${agentName} usage · ${limits.map((l) => `${usageLabel(l.label)} ${Math.round(l.percent)}%${l.resets ? ` (resets ${usageResets(l.resets)})` : ""}`).join(" · ")}`
     : `Plan usage (from ${agentName})`;
@@ -37,7 +52,7 @@ export function UsageMeter({ api }: { api: Api }) {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      setUsage(await api.usage(true));
+      setUsage(await api.usage(true, agent));
     } finally {
       setRefreshing(false);
     }
@@ -47,7 +62,7 @@ export function UsageMeter({ api }: { api: Api }) {
     <div className="usage" ref={box} style={{ "--agent-color": agents.brand(usage.agent).color } as CSSProperties}>
       <button className="usage-chip usage-glyph" onClick={() => setOpen(!open)} aria-expanded={open} title={summary} aria-label={summary}>
         {limits.length ? (
-          <AgentGlyph brand={agents.brand(usage.agent)} size={26} active drained={worst!.percent} />
+          <AgentGlyph brand={agents.brand(usage.agent)} size={26} active drained={shown!.percent} />
         ) : (
           <span className="usage-mini-label">Usage</span>
         )}

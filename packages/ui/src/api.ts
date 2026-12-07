@@ -106,6 +106,8 @@ export interface Project {
   sessions: number;
   last_seen: string;
   live: number;
+  /** Chats per agent in this project. */
+  agents: Record<string, number>;
 }
 
 export interface ContextFile {
@@ -204,11 +206,16 @@ export class Api {
   agents() {
     return this.req<{ agents: AgentInfo[] }>("/api/agents").then((r) => r.agents);
   }
-  usage(refresh = false) {
-    return this.req<{ usage: UsageState | null }>(`/api/usage${refresh ? "?refresh=1" : ""}`).then((r) => r.usage);
+  usage(refresh = false, agent?: string) {
+    const q = new URLSearchParams({ ...(refresh ? { refresh: "1" } : {}), ...(agent ? { agent } : {}) }).toString();
+    return this.req<{ usage: UsageState | null }>(`/api/usage${q ? `?${q}` : ""}`).then((r) => r.usage);
   }
   projects() {
     return this.req<{ projects: Project[] }>("/api/projects").then((r) => r.projects);
+  }
+  /** Projects, and how many chats each agent has. */
+  projectsWithAgents() {
+    return this.req<{ projects: Project[]; agents: { agent: string; sessions: number }[] }>("/api/projects");
   }
   transcript(id: string) {
     return this.req<{ messages: ChatMessage[] | null }>(`/api/sessions/${encodeURIComponent(id)}/transcript`).then((r) => r.messages);
@@ -354,7 +361,11 @@ export class Api {
   eventClones(id: string) {
     return this.req<{ clones: { path: string; remote: string }[]; remembered: string | null }>(`/api/remote-events/${encodeURIComponent(id)}/clones`);
   }
-  prepareHandoff(id: string, body: { folder: string; isolated: boolean }) {
+  /** Where a fix can go: your chats in this repo (with their branches), and the folder's branch and who's working in it. */
+  handoffTargets(id: string, folder: string) {
+    return this.req<HandoffTargets>(`/api/remote-events/${encodeURIComponent(id)}/targets?folder=${encodeURIComponent(folder)}`);
+  }
+  prepareHandoff(id: string, body: { folder?: string; isolated?: boolean; sessionId?: string }) {
     return this.req<{ cwd: string; prompt: string; handoff: NonNullable<RemoteEvent["handoff"]> }>(`/api/remote-events/${encodeURIComponent(id)}/prepare`, { method: "POST", body: JSON.stringify(body) });
   }
   pushHandoff(id: string) {
@@ -395,9 +406,11 @@ export class Api {
     return this.req<{ ok: boolean }>(`/api/scouts/${encodeURIComponent(id)}/conversations/${encodeURIComponent(cid)}/${action}`, { method: "POST" });
   }
 
-  sessions(params: { status?: string; projects?: string[] } = {}) {
+  sessions(params: { status?: string; projects?: string[]; agent?: string; subagents?: boolean } = {}) {
     const q = new URLSearchParams();
+    if (params.subagents) q.set("subagents", "1");
     if (params.status) q.set("status", params.status);
+    if (params.agent) q.set("agent", params.agent);
     for (const p of params.projects ?? []) q.append("project", p);
     q.set("limit", "500");
     return this.req<{ sessions: Session[] }>(`/api/sessions?${q}`).then((r) => r.sessions);
@@ -459,4 +472,12 @@ export class Api {
       ctrl?.abort();
     };
   }
+}
+
+/** GET /api/remote-events/:id/targets */
+export interface HandoffTargets {
+  /** The branch the event is about (a failed pipeline: the branch it ran on). */
+  branch: string | null;
+  folder: { path: string; branch: string | null; working: { id: string; name: string | null; agent: string }[] } | null;
+  chats: { id: string; name: string | null; agent: string; activity: SessionActivity; cwd: string | null; branch: string | null; inTerminal: boolean }[];
 }

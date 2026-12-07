@@ -33,7 +33,7 @@
   --gray: #9a968c;
   --add-bg: #e6f6ea;
   --del-bg: #fdecef;
-  --radius: 12px;
+  --radius: 0.75rem;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }

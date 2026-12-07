@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ACTIONABLE_EVENTS, agentersPaths, GIT_HOSTS, redactString, type GitHostKind, type Handoff } from "@agenters/core";
+import { ACTIONABLE_EVENTS, agentersPaths, eventBranch, GIT_HOSTS, isActive, redactString, type GitHostKind, type Handoff } from "@agenters/core";
 import { addWorktree, commitsAhead, defaultBranch, findClones, git, isSafeBranch, protectedBranches, pushHead, webHost } from "../githost/git.js";
 import { buildPrompt } from "../githost/handoff.js";
 import type { DaemonContext } from "../context.js";
@@ -100,20 +100,58 @@ export function connectionRoutes(r: Router, ctx: DaemonContext) {
   });
 
   /**
+   * Where a fix can go: your chats in clones of the repo (with the branch each one's folder is on), and the
+   * chosen folder's branch and the chats working in it, so the UI can warn before work lands on the wrong branch.
+   */
+  r.get("/api/remote-events/:id/targets", async ({ params, url }) => {
+    const { ev, conn } = actionable(params.id!);
+    const folder = url.searchParams.get("folder") ?? "";
+    const dirs = ctx.store.listProjects().map((p) => p.project_dir);
+    const clones = await findClones(dirs, webHost(conn.baseUrl), ev.repo);
+    const sessions = clones.length ? ctx.store.listSessions({ projectDir: clones.map((c) => c.path), limit: 30 }).map(ctx.decorate) : [];
+    const branchOf = (dir: string | null | undefined) =>
+      dir && fs.existsSync(dir) ? git(dir, ["rev-parse", "--abbrev-ref", "HEAD"], 3000).then((b) => b.trim() || null, () => null) : Promise.resolve(null);
+    const chats = await Promise.all(
+      sessions.map(async (s) => ({ id: s.id, name: s.name, agent: s.agent, activity: s.activity, cwd: s.cwd, branch: await branchOf(s.cwd), inTerminal: s.activity === "terminal" })),
+    );
+    const working = (dir: string) => chats.filter((c) => c.cwd === dir && isActive(c.activity)).map((c) => ({ id: c.id, name: c.name, agent: c.agent }));
+    return {
+      branch: eventBranch(ev) ?? null,
+      folder: folder && fs.existsSync(folder) ? { path: folder, branch: await branchOf(folder), working: working(folder) } : null,
+      chats,
+    };
+  });
+
+  /**
    * Prepare the agent's task: by default an isolated worktree of the branch in ~/.agenters/worktrees (your own
    * checkout is untouched), the failing CI log when there is one, and the prompt. The chat itself starts from
    * the UI, after the user has read the prompt.
    */
   r.post("/api/remote-events/:id/prepare", async ({ params, req }) => {
     const { ev, conn } = actionable(params.id!);
-    const b = await jsonBody<{ folder?: unknown; isolated?: unknown }>(req);
+    const b = await jsonBody<{ folder?: unknown; isolated?: unknown; sessionId?: unknown }>(req);
+    const branch = eventBranch(ev);
+    if (!isSafeBranch(branch)) throw new HttpError(400, "This event has no usable branch name.");
+
+    // To a chat you picked: it works where it is, so the task says which branch the work belongs on.
+    const sessionId = str(b.sessionId);
+    if (sessionId) {
+      const s = ctx.store.getSession(sessionId);
+      if (!s?.cwd || !fs.existsSync(s.cwd)) throw new HttpError(400, "That chat's folder is gone.");
+      const [clone] = await findClones([s.cwd], webHost(conn.baseUrl), ev.repo);
+      if (!clone) throw new HttpError(400, `That chat isn't working in a clone of ${ev.repo}.`);
+      const { log, logError } = await connections.failureLog(ev);
+      const prompt = buildPrompt(ev, { isolated: false, branch, remote: clone.remote, log, logError });
+      const handoff: Handoff = { at: new Date().toISOString(), cwd: s.cwd, worktree: false, remote: clone.remote, toChat: true, sessionId: s.id };
+      connections.setHandoff(ev.id, handoff);
+      return { cwd: s.cwd, prompt, handoff };
+    }
+
     const folder = str(b.folder);
     if (!folder || !path.isAbsolute(folder) || !fs.existsSync(folder)) throw new HttpError(400, "Pick your local clone of the repo (an existing folder).");
     const isolated = b.isolated !== false;
     const [clone] = await findClones([folder], webHost(conn.baseUrl), ev.repo);
     if (!clone) throw new HttpError(400, `${folder} isn't a clone of ${ev.repo} (no git remote points at it).`);
-    const branch = ev.pr?.branch ?? ev.ci?.branch;
-    if (!isSafeBranch(branch)) throw new HttpError(400, "This event has no usable branch name.");
     if (ev.type === "pr.conflict" && !isSafeBranch(ev.pr?.base)) throw new HttpError(400, "This PR has no usable base branch.");
 
     let cwd = folder;
@@ -156,7 +194,7 @@ export function connectionRoutes(r: Router, ctx: DaemonContext) {
     const guarded = await protectedBranches(h.cwd, h.remote);
     if (guarded.has(h.pushTo)) throw new HttpError(400, `Agenters never pushes to ${h.pushTo}.`);
     const def = await defaultBranch(h.cwd, h.remote);
-    const from = ev.pr?.branch ?? ev.ci?.branch ?? "";
+    const from = eventBranch(ev) ?? "";
     const pushed = await git(h.cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${h.remote}/${h.pushTo}`], 5000).then(() => true, () => false);
     const ahead = await commitsAhead(h.cwd, `refs/remotes/${h.remote}/${pushed ? h.pushTo : from}`);
     if (!ahead) throw new HttpError(400, pushed && h.pushedAt ? "Already pushed: no new commits since." : "Nothing to push yet: the agent hasn't committed anything.");

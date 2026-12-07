@@ -3,7 +3,7 @@ import type { AgentEvent, Api, Session } from "./api";
 import { shortPath, timeAgo } from "./format";
 import { AgentMark, useAgents } from "./agents";
 import { Timeline } from "./Timeline";
-import { go } from "./App";
+import { go } from "./routes";
 
 export function SearchView({ api, q, tick }: { api: Api; q: string; tick: number }) {
   const agents = useAgents();

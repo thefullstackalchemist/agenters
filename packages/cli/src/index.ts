@@ -39,7 +39,8 @@ const option = (name: string) => {
 /** Built-in agents that record through hooks, or just the one named with --agent. */
 function hookAgents() {
   const want = option("agent");
-  const list = BUILTIN_ADAPTERS.filter((a) => a.hooks && (!want || a.id === want));
+  // Without --agent: only agents present on this machine (asking for one by name installs it regardless).
+  const list = BUILTIN_ADAPTERS.filter((a) => a.hooks && (want ? a.id === want : (a.hooks.present?.() ?? true)));
   if (!list.length) throw new Error(want ? `no agent "${want}" with hooks (have: ${BUILTIN_ADAPTERS.map((a) => a.id).join(", ")})` : "no agent supports hooks");
   return list.map((a) => ({ id: a.id, name: a.displayName, hooks: a.hooks! }));
 }

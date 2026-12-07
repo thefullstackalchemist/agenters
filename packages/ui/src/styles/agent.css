@@ -14,7 +14,7 @@
 @media (prefers-reduced-motion: reduce) { .agent-glyph { animation: none !important; } }
 
 /* What a session is doing (computed by the daemon): working, waiting, terminal, idle, stale, ended. */
-.activity-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gray); }
+.activity-label { display: inline-flex; align-items: center; gap: 0.3125rem; font-size: 0.71875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gray); }
 .activity-label.working { color: var(--accent); }
 .activity-label.waiting { color: var(--amber); }
 .activity-label.terminal { color: var(--green); }
@@ -24,4 +24,4 @@
 .chat-working .verb { color: var(--agent-color, var(--accent)); }
 .chat-working.paused .agent-glyph { background-color: var(--amber); }
 .chat-working.paused .verb { color: var(--amber); }
-.chat-working .elapsed { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.chat-working .elapsed { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; font-size: 0.78125rem; }

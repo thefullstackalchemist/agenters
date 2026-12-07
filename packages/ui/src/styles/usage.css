@@ -2,27 +2,28 @@
 /* Plan usage meter (header) */
 .usage { position: relative; margin-left: auto; }
 .usage + .conn { margin-left: 0; }
-.usage-chip { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 5px 12px; cursor: pointer; color: var(--text); font: inherit; }
+.usage-chip { display: flex; align-items: center; gap: 0.75rem; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 0.3125rem 0.75rem; cursor: pointer; color: var(--text); font: inherit; }
 .usage-chip:hover { border-color: var(--agent-color, var(--accent)); }
 .usage-mini-label { color: var(--muted); }
-.usage-bar { position: relative; display: inline-block; width: 46px; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.usage-bar.big { display: block; width: 100%; height: 8px; margin: 6px 0 4px; }
+.usage-bar { position: relative; display: inline-block; width: 2.875rem; height: 0.375rem; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.usage-bar.big { display: block; width: 100%; height: 0.5rem; margin: 0.375rem 0 0.25rem; }
 .usage-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--agent-color, var(--accent)); }
 .mid .usage-bar i { background: var(--amber); }
 .high .usage-bar i { background: var(--red); }
 .usage-pct { font-variant-numeric: tabular-nums; }
 .high .usage-pct { color: var(--red); }
-.usage-pop { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 8px); z-index: 20; width: min(340px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; box-shadow: 0 14px 40px rgb(0 0 0 / 0.18); }
-.usage-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.usage-plan { font-size: 12.5px; color: var(--muted); margin: 0 0 10px; }
-.usage-row { margin-bottom: 12px; }
-.usage-row-top { display: flex; justify-content: space-between; font-size: 13.5px; font-weight: 700; }
-.usage-resets { font-size: 12px; color: var(--muted); }
-.usage-raw { font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; max-height: 240px; overflow: auto; }
-.usage-error { font-size: 12.5px; color: var(--red); }
-.usage-foot { font-size: 11.5px; color: var(--muted); margin: 4px 0 0; }
-@media (max-width: 720px) { .usage-mini-label { display: none; } .usage-chip { gap: 8px; padding: 5px 10px; } }
+.usage-pop { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 0.5rem); z-index: 20; width: min(21.25rem, calc(100vw - 2rem)); background: var(--surface); border: 1px solid var(--border); border-radius: 0.875rem; padding: 0.875rem; box-shadow: 0 14px 40px rgb(0 0 0 / 0.18); }
+.usage-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
+.usage-plan { font-size: 0.78125rem; color: var(--muted); margin: 0 0 0.625rem; }
+.usage-row { margin-bottom: 0.75rem; }
+.usage-row-top { display: flex; justify-content: space-between; font-size: 0.84375rem; font-weight: 700; }
+.usage-resets { font-size: 0.75rem; color: var(--muted); }
+.usage-raw { font-family: var(--mono); font-size: 0.71875rem; white-space: pre-wrap; max-height: 15rem; overflow: auto; }
+.usage-error { font-size: 0.78125rem; color: var(--red); }
+.usage-foot { font-size: 0.71875rem; color: var(--muted); margin: 0.25rem 0 0; }
+@media (max-width: 45rem) { .usage-mini-label { display: none; } .usage-chip { gap: 0.5rem; padding: 0.3125rem 0.625rem; } }
 
 /* The agent's logo as the meter: grey drains in from the top as the plan's quota is used. */
-.usage-chip.usage-glyph { padding: 5px 9px; }
+.usage-chip.usage-glyph { padding: 0.3125rem 0.5625rem; }
 .usage-chip.usage-glyph .agent-glyph { transition: background-image 0.6s ease; }
+.usage + .usage { margin-left: 0.375rem; }

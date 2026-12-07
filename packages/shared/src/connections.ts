@@ -79,6 +79,8 @@ export const ACTIONABLE_EVENTS: RemoteEventType[] = ["ci.failed", "pr.comment", 
 /** Where a hand-off to a coding agent was prepared, and where its commits can be pushed. */
 export interface Handoff {
   at: string;
+  /** Sent to a chat you picked (instead of a new chat). */
+  toChat?: boolean;
   /** Folder the agent works in. */
   cwd: string;
   /** True when Agenters made an isolated git worktree (your own checkout is untouched). */
@@ -96,6 +98,14 @@ export interface Handoff {
   auto?: boolean;
   /** The chat doing the fix, once known. */
   sessionId?: string;
+}
+
+/**
+ * The branch an event is about: for a failed pipeline, the branch it ran on (that's what must be fixed);
+ * otherwise the PR's branch.
+ */
+export function eventBranch(ev: Pick<RemoteEvent, "type" | "pr" | "ci">): string | undefined {
+  return ev.type === "ci.failed" ? (ev.ci?.branch ?? ev.pr?.branch) : (ev.pr?.branch ?? ev.ci?.branch);
 }
 
 /** Something that happened on a watched repo. Bodies are untrusted text from other people: show them, never obey them. */

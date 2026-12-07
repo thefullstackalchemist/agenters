@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAgents } from "./agents";
 import type { RemoteEventType, RepoPatrol } from "@agenters/shared";
 import type { Api, ConnectionInfo } from "./api";
 
@@ -12,11 +13,15 @@ const OFF: RepoPatrol = { enabled: false, events: ["ci.failed", "pr.conflict"], 
 
 /** Per-repo auto-fix rules for one connection. Off unless turned on for a repo. */
 export function RepoPatrols({ api, c, onDone }: { api: Api; c: ConnectionInfo; onDone: () => void }) {
+  const autoAgent = useAgents().list.find((a) => a.capabilities.chat)?.displayName ?? "your first installed agent";
   return (
     <div className="form sub-form repo-patrols">
       <h3>Auto-fix ({c.account})</h3>
       <p className="muted small">
         For a repo you turn on: when one of these happens on <strong>your own PR</strong>, an agent fixes it in a variant of the PR branch and commits. It may edit files there without asking; commands still ask you, and you push. One variant per PR branch (later events go to the same chat), at most two fixes at a time.
+      </p>
+      <p className="muted small">
+        Auto-fix always starts a <strong>new chat</strong> with {autoAgent}: Agenters isn't smart enough yet to pick which of your agents or open chats should take it. To hand a fix to an agent or a chat you choose, use <em>Fix…</em> on the event in Activity.
       </p>
       {c.repos.length === 0 && <p className="muted small">Pick repos to watch first.</p>}
       <ul>

@@ -1,15 +1,19 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Api, RemoteEvent } from "./api";
-import { useAgents } from "./agents";
+import { ACTIVITY_LABEL, eventBranch, isActive } from "@agenters/shared";
+import { go } from "./routes";
+import type { Api, HandoffTargets, RemoteEvent } from "./api";
+import { AgentMark, useAgents } from "./agents";
 import { setDraft } from "./chat/Composer";
 import { shortPath } from "./format";
 
 type Pushed = { branch: string; prUrl?: string };
+type Chat = HandoffTargets["chats"][number];
 
 /**
- * "Fix with <agent>…": choose an isolated copy or your own folder, prepare the task, open New chat with it
- * (nothing is sent until the user presses Send), then push the agent's commits. Shared by Activity events
- * and patrol beacons; each supplies how to prepare and push.
+ * "Fix…": send the task to a new chat (pick the agent; an isolated copy or your own folder) or to one of your
+ * chats in this repo. Nothing is sent until you've read the task: a new chat opens with it as a draft, a chat
+ * you picked shows it here to edit first. Warns when the work would land on another branch than the event's,
+ * or where an agent is already working. Shared by Activity events and patrol beacons.
  */
 export function HandoffControls(props: {
   verb: string;
@@ -26,15 +30,28 @@ export function HandoffControls(props: {
   canPrepare?: boolean;
   prepare: (isolated: boolean) => Promise<{ cwd: string; prompt: string }>;
   push?: () => Promise<Pushed>;
+  /** The branch the work belongs on, for the warnings. */
+  branch?: string;
+  /** Your chats this can go to, and the chosen folder's state (Activity events only). */
+  targets?: HandoffTargets | null;
+  prepareForChat?: (sessionId: string) => Promise<{ prompt: string }>;
+  sendToChat?: (sessionId: string, text: string) => Promise<void>;
 }) {
-  const agent = useAgents().list.find((a) => a.capabilities.chat);
+  const agents = useAgents();
+  const chatAgents = agents.list.filter((a) => a.capabilities.chat);
   const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState<string>("new"); // "new" or a chat's id
+  const [agentId, setAgentId] = useState<string | undefined>();
   const [isolated, setIsolated] = useState(true);
-  const [busy, setBusy] = useState<"prepare" | "push" | null>(null);
+  const [message, setMessage] = useState<string | null>(null); // the task, for a chat you picked
+  const [busy, setBusy] = useState<"prepare" | "push" | "send" | null>(null);
   const [pushed, setPushed] = useState<Pushed | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (!agent) return null;
-  const run = async (what: "prepare" | "push", fn: () => Promise<void>) => {
+  if (!chatAgents.length) return null;
+  const agent = chatAgents.find((a) => a.id === agentId) ?? chatAgents[0]!;
+  const chats = props.targets?.chats ?? [];
+  const chat = chats.find((c) => c.id === target);
+  const run = async (what: "prepare" | "push" | "send", fn: () => Promise<void>) => {
     setBusy(what);
     setError(null);
     try {
@@ -46,12 +63,14 @@ export function HandoffControls(props: {
     }
   };
   const pushedTo = pushed?.branch ?? props.pushedTo;
+  const useIsolated = () => (setTarget("new"), setIsolated(true), setMessage(null));
+  const nameOf = (id: string) => agents.get(id)?.displayName ?? id;
 
   return (
     <div className="handoff">
       <div className="row">
         <button className="primary" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {props.handedOff ? "Hand off again…" : `${props.verb} with ${agent.displayName}…`}
+          {props.handedOff ? "Hand off again…" : `${props.verb}…`}
         </button>
         {props.handedOff && <span className="muted small">Handed off · {props.handedOff}</span>}
         {props.push && props.pushLabel && !pushedTo && (
@@ -71,57 +90,184 @@ export function HandoffControls(props: {
       {open && (
         <div className="form sub-form">
           {props.fields}
-          <label className="check">
-            <input type="radio" checked={isolated} onChange={() => setIsolated(true)} />
-            <span>
-              <strong>Isolated copy (recommended).</strong> {props.isolatedHelp}
-            </span>
-          </label>
-          <label className="check">
-            <input type="radio" checked={!isolated} onChange={() => setIsolated(false)} />
-            <span>
-              <strong>Work in my folder as-is.</strong> {props.folderHelp}
-            </span>
-          </label>
-          <div className="row">
-            <button
-              className="primary"
-              disabled={!!busy || props.canPrepare === false}
-              onClick={() =>
-                run("prepare", async () => {
-                  const r = await props.prepare(isolated);
-                  setDraft("new-chat", r.prompt);
-                  location.hash = `/new/${encodeURIComponent(r.cwd)}`;
-                })
-              }
-            >
-              {busy === "prepare" ? "Preparing…" : "Prepare chat"}
-            </button>
-            <button className="ghost" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-            <span className="muted small">You'll see the task before anything is sent.</span>
-          </div>
+          {props.targets && (
+            <label className="field">
+              <span>Send to</span>
+              <select value={target} onChange={(e) => (setTarget(e.target.value), setMessage(null))}>
+                <option value="new">A new chat</option>
+                {chats.length > 0 && (
+                  <optgroup label="Your chats in this repo">
+                    {chats.map((c) => (
+                      <option key={c.id} value={c.id} disabled={c.inTerminal}>
+                        {c.name ?? "Untitled chat"} · {nameOf(c.agent)}
+                        {c.branch ? ` · ${c.branch}` : ""}
+                        {c.inTerminal ? " (open in a terminal)" : isActive(c.activity) ? ` · ${ACTIVITY_LABEL[c.activity]}` : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+          )}
+
+          {chat ? (
+            <ChatTarget chat={chat} branch={props.branch} agentName={nameOf(chat.agent)} onIsolated={useIsolated} />
+          ) : (
+            <>
+              {chatAgents.length > 1 && (
+                <label className="field">
+                  <span>Agent</span>
+                  <select value={agent.id} onChange={(e) => setAgentId(e.target.value)}>
+                    {chatAgents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="check">
+                <input type="radio" checked={isolated} onChange={() => setIsolated(true)} />
+                <span>
+                  <strong>Isolated copy (recommended).</strong> {props.isolatedHelp}
+                </span>
+              </label>
+              <label className="check">
+                <input type="radio" checked={!isolated} onChange={() => setIsolated(false)} />
+                <span>
+                  <strong>Work in my folder as-is.</strong> {props.folderHelp}
+                </span>
+              </label>
+              {!isolated && <FolderWarning folder={props.targets?.folder ?? null} branch={props.branch} nameOf={nameOf} onIsolated={useIsolated} />}
+            </>
+          )}
+
+          {chat && message !== null ? (
+            <>
+              <label className="field">
+                <span>The task (edit before sending)</span>
+                <textarea className="handoff-message" rows={10} value={message} onChange={(e) => setMessage(e.target.value)} />
+              </label>
+              <div className="row">
+                <button
+                  className="primary"
+                  disabled={!!busy || !message.trim()}
+                  onClick={() => run("send", async () => void (await props.sendToChat!(chat.id, message.trim()), go.session(chat.id)))}
+                >
+                  {busy === "send" ? "Sending…" : `Send to ${nameOf(chat.agent)}`}
+                </button>
+                <button className="ghost" onClick={() => setMessage(null)}>
+                  Back
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="row">
+              <button
+                className="primary"
+                disabled={!!busy || (!chat && props.canPrepare === false)}
+                onClick={() =>
+                  run("prepare", async () => {
+                    if (chat) return setMessage((await props.prepareForChat!(chat.id)).prompt);
+                    const r = await props.prepare(isolated);
+                    setDraft("new-chat", r.prompt);
+                    go.newChat(r.cwd, agent.id);
+                  })
+                }
+              >
+                {busy === "prepare" ? "Preparing…" : chat ? "Prepare message" : "Prepare chat"}
+              </button>
+              <button className="ghost" onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+              <span className="muted small">You'll see the task before anything is sent.</span>
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
+/** A chat you picked: what it's doing, and warnings when it's busy or on another branch. */
+function ChatTarget({ chat, branch, agentName, onIsolated }: { chat: Chat; branch?: string; agentName: string; onIsolated: () => void }) {
+  const otherBranch = !!branch && !!chat.branch && chat.branch !== branch;
+  const working = isActive(chat.activity);
+  return (
+    <div className="handoff-target">
+      <p className="muted small">
+        <AgentMark agent={chat.agent} activity={chat.activity} size={13} /> {agentName} · {ACTIVITY_LABEL[chat.activity]}
+        {chat.cwd && <> · {shortPath(chat.cwd)}</>}
+        {chat.branch && (
+          <>
+            {" "}
+            on <code>{chat.branch}</code>
+          </>
+        )}
+      </p>
+      {otherBranch && (
+        <div className="banner warn">
+          This chat's folder is on <code>{chat.branch}</code>, but this is about <code>{branch}</code>.
+          {working ? ` ${agentName} is working there right now; switching branches would pull its work out from under it.` : " The agent would have to switch branches first."}{" "}
+          A new chat in an isolated copy (a variant) of <code>{branch}</code> is safer.{" "}
+          <button className="ghost" onClick={onIsolated}>
+            Use an isolated copy
+          </button>
+        </div>
+      )}
+      {!otherBranch && working && <div className="banner warn">{agentName} is working in this chat right now: it gets this after its current turn.</div>}
+    </div>
+  );
+}
+
+/** Working in your own folder: warn when it's on another branch, or an agent is working there. */
+function FolderWarning({ folder, branch, nameOf, onIsolated }: { folder: HandoffTargets["folder"]; branch?: string; nameOf: (id: string) => string; onIsolated: () => void }) {
+  if (!folder) return null;
+  const otherBranch = !!branch && !!folder.branch && folder.branch !== branch;
+  const busy = folder.working[0];
+  if (!otherBranch && !busy) return null;
+  return (
+    <div className="banner warn">
+      {otherBranch && (
+        <>
+          Your folder is on <code>{folder.branch}</code>, but this is about <code>{branch}</code>.{" "}
+        </>
+      )}
+      {busy && (
+        <>
+          {nameOf(busy.agent)} is already working in this folder ({busy.name ?? "a chat"})
+          {otherBranch ? ": switching branches there would pull its work out from under it." : ": two agents in one folder can trip over each other."}{" "}
+        </>
+      )}
+      Use an isolated copy (a variant) instead.{" "}
+      <button className="ghost" onClick={onIsolated}>
+        Use an isolated copy
+      </button>
+    </div>
+  );
+}
+
 const VERB: Partial<Record<RemoteEvent["type"], string>> = { "ci.failed": "Fix", "pr.comment": "Address", "pr.review": "Address", "pr.conflict": "Resolve" };
 
-/** On an Activity row: hand a failed pipeline, review comment or conflict to the agent. */
+/** On an Activity row: hand a failed pipeline, review comment or conflict to an agent. */
 export function HandoffActions({ api, e }: { api: Api; e: RemoteEvent }) {
   const [folder, setFolder] = useState("");
+  const [targets, setTargets] = useState<HandoffTargets | null>(null);
   const verb = VERB[e.type];
+  useEffect(() => {
+    if (!verb || e.self) return;
+    let live = true;
+    api.handoffTargets(e.id, folder.trim()).then((t) => live && setTargets(t), () => {});
+    return () => void (live = false);
+  }, [api, e.id, e.self, verb, folder]);
   if (!verb || e.self) return null;
   const h = e.handoff;
   if (h?.auto && h.variantId) return <AutoFixStatus api={api} e={e} />;
-  const branch = e.pr?.branch ?? e.ci?.branch;
+  const branch = eventBranch(e);
   return (
     <HandoffControls
       verb={verb}
-      handedOff={h && `${h.worktree ? "isolated copy" : "your folder"} ${shortPath(h.cwd)}`}
+      handedOff={h && (h.toChat ? "sent to a chat" : `${h.worktree ? "isolated copy" : "your folder"} ${shortPath(h.cwd)}`)}
       pushLabel={h?.worktree && h.pushTo ? `Push to ${h.pushTo}` : undefined}
       pushedTo={h?.pushedAt ? h.pushTo : undefined}
       noPushReason={h?.noPushReason}
@@ -135,6 +281,10 @@ export function HandoffActions({ api, e }: { api: Api; e: RemoteEvent }) {
       folderHelp="The agent works in your checkout and asks before switching branches."
       prepare={(isolated) => api.prepareHandoff(e.id, { folder: folder.trim(), isolated })}
       push={() => api.pushHandoff(e.id)}
+      branch={branch}
+      targets={targets}
+      prepareForChat={(sessionId) => api.prepareHandoff(e.id, { sessionId })}
+      sendToChat={async (sessionId, text) => void (await api.chat({ sessionId, text }))}
     />
   );
 }

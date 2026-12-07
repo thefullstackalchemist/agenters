@@ -10,7 +10,7 @@ export function describeAgent(a: AgentAdapter, ctx: DaemonContext) {
     displayName: a.displayName,
     brand: { ...fallbackBrand(a.id, a.displayName), ...a.brand },
     capabilities: { hooks: !!a.hooks, access: !!a.access, history: !!a.history, live: !!a.live, chat: !!a.chat, context: !!a.context, usage: !!a.usage },
-    hooksInstalled: a.hooks?.isInstalled() ?? null,
+    hooksInstalled: a.hooks && (a.hooks.present?.() ?? true) ? a.hooks.isInstalled() : null,
     chat: a.chat?.available() ?? null,
     commands: reported ?? null,
     commandCatalog: a.chat?.commands ?? null,
@@ -20,5 +20,9 @@ export function describeAgent(a: AgentAdapter, ctx: DaemonContext) {
 
 export function agentRoutes(r: Router, ctx: DaemonContext) {
   r.get("/api/agents", () => ({ agents: [...ctx.adapters.values()].map((a) => describeAgent(a, ctx)) }));
-  r.get("/api/usage", async ({ url }) => ({ usage: (url.searchParams.get("refresh") === "1" ? await ctx.usage.refresh(true) : await ctx.usage.get()) ?? null }));
+  // One agent's plan usage: ?agent=<id>, or the main agent's (the first that reports usage).
+  r.get("/api/usage", async ({ url }) => {
+    const agent = url.searchParams.get("agent") ?? undefined;
+    return { usage: (url.searchParams.get("refresh") === "1" ? await ctx.usage.refresh(true, agent) : await ctx.usage.get(agent)) ?? null };
+  });
 }

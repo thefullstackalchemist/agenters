@@ -1,0 +1,120 @@
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { baseName, hueOf } from "@agenters/shared";
+import type { Project, Session } from "../api";
+import { useAgents } from "../agents";
+import { AgentGlyph } from "../components/AgentGlyph";
+import { go } from "../routes";
+import { stored } from "../storage";
+import { SessionRow } from "./SessionRow";
+
+/** Project groups you folded (their folders), kept between launches. */
+const FOLDED_KEY = "agenters.collapsedProjects";
+
+function loadFolded(): Set<string> {
+  try {
+    const v: unknown = JSON.parse(stored.get(FOLDED_KEY) ?? "[]");
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Chats by project, in list order (the project with the latest chat first). */
+function byProject(sessions: Session[]): { dir: string; chats: Session[] }[] {
+  const groups = new Map<string, Session[]>();
+  for (const s of sessions) {
+    const dir = s.project_dir ?? s.cwd ?? "";
+    groups.set(dir, [...(groups.get(dir) ?? []), s]);
+  }
+  return [...groups].map(([dir, chats]) => ({ dir, chats }));
+}
+
+/**
+ * Chats folded into a group per project: a coloured label (click to fold) and the chats under a line in the
+ * same colour. A folded group shows the logo of an agent working inside it. On an agent's tab, the label
+ * also shows the project's chats with other agents (logo × count; click to switch tabs). + starts a chat there.
+ */
+export function ProjectGroups({
+  sessions,
+  selectedId,
+  projects,
+  agent,
+  onAgent,
+}: {
+  sessions: Session[];
+  selectedId?: string;
+  projects: Project[];
+  /** The agent tab you're on (null: every agent). */
+  agent: string | null;
+  onAgent: (agent: string) => void;
+}) {
+  const perAgent = new Map(projects.map((p) => [p.project_dir, p.agents]));
+  const [folded, setFolded] = useState(loadFolded);
+  const list = useRef<HTMLUListElement>(null);
+  const agents = useAgents();
+
+  const setOpen = (dir: string, open: boolean) =>
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (open) next.delete(dir);
+      else next.add(dir);
+      stored.set(FOLDED_KEY, JSON.stringify([...next]));
+      return next;
+    });
+
+  // A project pill elsewhere (e.g. in a chat's header) asks to show its project: open that group, scroll to it.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const dir = (e as CustomEvent<string>).detail;
+      if (!dir) return;
+      setOpen(dir, true);
+      requestAnimationFrame(() => list.current?.querySelector(`[data-project="${CSS.escape(dir)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    };
+    window.addEventListener("agenters:project", on);
+    return () => window.removeEventListener("agenters:project", on);
+  }, []);
+
+  return (
+    <ul className="sessions grouped" ref={list}>
+      {byProject(sessions).map(({ dir, chats }) => {
+        const open = !folded.has(dir);
+        const busy = chats.find((c) => c.activity === "working" || c.activity === "waiting");
+        const others = agent ? Object.entries(perAgent.get(dir) ?? {}).filter(([id]) => id !== agent) : [];
+        return (
+          <li key={dir} className={`project-group ${open ? "open" : ""}`} data-project={dir} style={{ "--pill-h": String(hueOf(dir)) } as CSSProperties}>
+            <div className="group-head">
+              <button className="group-label" aria-expanded={open} title={dir} onClick={() => setOpen(dir, !open)}>
+                <span className="group-caret" aria-hidden="true" />
+                {baseName(dir) || "No project"}
+                {busy && !open && <AgentGlyph brand={agents.brand(busy.agent)} size={13} active />}
+              </button>
+              {dir && (
+                <button className="group-new" title={`New chat in ${baseName(dir)}${agent ? ` with ${agents.get(agent)?.displayName ?? agent}` : ""}`} aria-label={`New chat in ${baseName(dir)}`} onClick={() => go.newChat(dir, agent ?? undefined)}>
+                  +
+                </button>
+              )}
+              {others.map(([id, n]) => {
+                const name = agents.get(id)?.displayName ?? id;
+                return (
+                  <button key={id} className="group-other" title={`${n} ${name} chat${n > 1 ? "s" : ""} here. Show ${name}'s chats`} onClick={() => onAgent(id)}>
+                    <AgentGlyph brand={agents.brand(id)} size={12} active />
+                    {n > 1 && <span>×{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {open && (
+              <ul className="group-chats">
+                {chats.map((s) => (
+                  <li key={s.id}>
+                    <SessionRow s={s} selected={s.id === selectedId} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

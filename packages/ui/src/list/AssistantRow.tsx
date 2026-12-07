@@ -1,6 +1,6 @@
-import type { Api } from "./api";
-import { goAssistant, useAssistant } from "./AssistantView";
-import { HubLogo } from "./components/HubLogo";
+import type { Api } from "../api";
+import { goAssistant, useAssistant } from "../AssistantView";
+import { HubLogo } from "../components/HubLogo";
 
 /** The assistant, pinned at the top of the chat list. */
 export function AssistantRow({ api, selected }: { api: Api; selected: boolean }) {

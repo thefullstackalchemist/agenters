@@ -13,7 +13,10 @@ const path = require("path");
 const os = require("os");
 const http = require("http");
 
-const agent = process.argv[2] || "claude-code";
+// Cursor runs Claude Code's hooks too. Its CLI (Grok Build) sets GROK_SESSION_ID on every hook; the Cursor
+// app sends its own event names (camelCase, e.g. beforeSubmitPrompt) and a cursor_version. Those events
+// belong to Cursor, not to Claude Code (whose event names are PascalCase).
+let agent = process.env.GROK_SESSION_ID ? "cursor" : process.argv[2] || "claude-code";
 const home = process.env.AGENTERS_HOME || path.join(os.homedir(), ".agenters");
 let finished = false;
 
@@ -58,6 +61,7 @@ process.stdin.on("end", () => {
     }
     const cfg = readConfig();
     if (!cfg) return done();
+    if (payload && (payload.cursor_version || /^[a-z]/.test(String(payload.hook_event_name || "")))) agent = "cursor";
 
     const isPermission = payload && payload.hook_event_name === "PermissionRequest";
     // Set by Agenters when it starts Claude Code for a chat: the user answers in the app, so wait longer.

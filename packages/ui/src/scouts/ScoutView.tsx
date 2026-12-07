@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { go } from "../routes";
 import type { Api, ChatMessage, ScoutConversationSummary, ScoutInfo, ScoutKitInfo } from "../api";
 import { useAgents } from "../agents";
 import { Composer, setDraft } from "../chat/Composer";
@@ -205,7 +206,7 @@ export function ScoutView({ api, id, conversation }: { api: Api; id: string; con
                   className="primary"
                   onClick={() => {
                     setDraft("new-chat", handoffPrompt(scout.name, finding));
-                    location.hash = `/new/${encodeURIComponent(scout.project)}`;
+                    go.newChat(scout.project);
                   }}
                 >
                   Hand off…

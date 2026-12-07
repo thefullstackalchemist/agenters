@@ -40,6 +40,8 @@ export interface HooksCapability {
   /** Remove only the entries installHooks added. */
   uninstall(opts?: { configDir?: string }): InstallResult;
   isInstalled(configDir?: string): boolean;
+  /** Whether the agent is on this machine at all; when false, Agenters doesn't offer to install its hooks. Default: true. */
+  present?(): boolean;
   /** Where the hooks are installed (e.g. a settings file), for status output. */
   location?(configDir?: string): string;
   /** Convert one raw hook payload into an AgenterEvent. Pure: no IO, never throws. */
@@ -149,6 +151,8 @@ export interface ContextCapability {
 }
 
 export interface UsageCapability {
+  /** Whether usage can be read on this machine (e.g. the CLI is installed). Default: true. */
+  available?(): boolean;
   fetch(timeoutMs?: number): Promise<UsageInfo>;
 }
 

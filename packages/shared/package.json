@@ -1,6 +1,6 @@
 {
   "name": "@agenters/shared",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "license": "MIT",
   "type": "module",
   "description": "Pure, dependency-free helpers shared by the daemon, the UI and the desktop app (runs in Node and browsers).",

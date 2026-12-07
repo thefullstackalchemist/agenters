@@ -7,11 +7,11 @@ export const AGENT_ID = "claude-code";
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-export function sessionRowId(externalSessionId: string): string {
-  return `${AGENT_ID}:${externalSessionId}`;
+export function sessionRowId(externalSessionId: string, agent: string = AGENT_ID): string {
+  return `${agent}:${externalSessionId}`;
 }
-export function subagentRowId(externalSessionId: string, agentId: string): string {
-  return `${sessionRowId(externalSessionId)}/agent:${agentId}`;
+export function subagentRowId(externalSessionId: string, agentId: string, agent: string = AGENT_ID): string {
+  return `${sessionRowId(externalSessionId, agent)}/agent:${agentId}`;
 }
 
 function oneLine(s: string, max = 160): string {
@@ -54,10 +54,11 @@ export function summarizeTool(tool: string, input: Record<string, unknown>): str
  * Normalize one Claude Code hook payload (the JSON Claude Code writes to the hook's stdin).
  * Pure function: no IO. Unknown events become type "unknown" instead of throwing.
  */
-export function normalizeClaudeEvent(raw: Record<string, unknown>, receivedAt?: string): AgenterEvent {
+/** `agent`: the agent that ran the hook. Other agents send Claude's format too (Grok runs Claude's hooks). */
+export function normalizeClaudeEvent(raw: Record<string, unknown>, receivedAt?: string, agent: string = AGENT_ID): AgenterEvent {
   const hookEvent = str(raw.hook_event_name) ?? "Unknown";
   const externalSessionId = str(raw.session_id) ?? "unknown";
-  const parentRow = sessionRowId(externalSessionId);
+  const parentRow = sessionRowId(externalSessionId, agent);
   // Events fired inside a subagent carry agent_id / agent_type (hooks docs, common input fields).
   const agentId = str(raw.agent_id);
   const agentType = str(raw.agent_type);
@@ -143,14 +144,14 @@ export function normalizeClaudeEvent(raw: Record<string, unknown>, receivedAt?: 
       type = "subagent.start";
       summary = `Subagent started: ${agentType ?? "agent"}`;
       status = "running";
-      if (agentId) child = { sessionId: subagentRowId(externalSessionId, agentId), name: agentType ?? "subagent", agentType, status: "running" };
+      if (agentId) child = { sessionId: subagentRowId(externalSessionId, agentId, agent), name: agentType ?? "subagent", agentType, status: "running" };
       break;
     case "SubagentStop":
       type = "subagent.stop";
       summary = `Subagent finished: ${agentType ?? "agent"}`;
       if (agentId)
         child = {
-          sessionId: subagentRowId(externalSessionId, agentId),
+          sessionId: subagentRowId(externalSessionId, agentId, agent),
           name: agentType ?? "subagent",
           agentType,
           status: "ended",
@@ -192,8 +193,8 @@ export function normalizeClaudeEvent(raw: Record<string, unknown>, receivedAt?: 
   session.status = status;
 
   return {
-    agent: AGENT_ID,
-    sessionId: insideSubagent ? subagentRowId(externalSessionId, agentId!) : parentRow,
+    agent,
+    sessionId: insideSubagent ? subagentRowId(externalSessionId, agentId!, agent) : parentRow,
     parentSessionId: insideSubagent ? parentRow : undefined,
     externalSessionId,
     ts,

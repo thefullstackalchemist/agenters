@@ -15,7 +15,7 @@ export function UsageRow({ limit, short = false }: { limit: UsageLimit; short?: 
     <div className={`usage-row ${usageLevel(limit.percent)}`}>
       <div className="usage-row-top">
         <span>{short ? usageLabel(limit.label) : limit.label}</span>
-        <span className="usage-pct">{short ? `${limit.percent}%` : `${limit.percent}% used`}</span>
+        <span className="usage-pct">{short ? `${Math.round(limit.percent)}%` : `${Math.round(limit.percent)}% used`}</span>
       </div>
       <UsageBar percent={limit.percent} big />
       {limit.resets && <div className="usage-resets">Resets {limit.resets}</div>}

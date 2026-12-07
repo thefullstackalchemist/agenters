@@ -6,7 +6,7 @@
  * Limits keep this from multiplying: one variant per PR branch (later events go to the same chat, which
  * already has the context) and at most MAX_RUNNING fixes at a time.
  */
-import type { RemoteEvent } from "@agenters/core";
+import { eventBranch, type RemoteEvent } from "@agenters/core";
 import type { DaemonContext } from "../context.js";
 import { defaultChatAgent, sendToSession } from "../services/chat-send.js";
 import { findClones, webHost } from "./git.js";
@@ -42,7 +42,7 @@ export class AutoFix {
     if (!e.pr?.mine) return "not on your PR";
     if ((e.type === "pr.comment" || e.type === "pr.review") && !rule.authors.some((a) => a.toLowerCase() === (e.author ?? "").toLowerCase()))
       return `${e.author ?? "the author"} isn't a trusted commenter for this repo`;
-    if (!e.pr.branch) return "the PR has no branch";
+    if (!eventBranch(e)) return "the PR has no branch";
     return undefined;
   }
 
@@ -52,7 +52,7 @@ export class AutoFix {
     const note = (autoSkipped: string) => (this.ctx.connections.updateEvent(e.id, (x) => void (x.autoSkipped = autoSkipped)), this.log(`auto-fix skipped ${e.id}: ${autoSkipped}`));
     if (skip) return note(skip);
     const conn = this.ctx.connections.get(e.connectionId)!;
-    const branch = e.pr!.branch!;
+    const branch = eventBranch(e)!; // a failed pipeline: the branch it ran on
 
     // Your local clone: the one chosen before for this repo, else a project whose remote points at it.
     const remembered = this.ctx.connections.rememberedClone(conn.id, e.repo);

@@ -8,17 +8,16 @@ import { ChatView } from "./chat/ChatView";
 import { ChangesView } from "./ChangesView";
 import { ContextView } from "./ContextView";
 import { ProjectPill } from "./ProjectPill";
-import { go } from "./App";
+import { go, type SessionTab as Tab } from "./routes";
 import { useVariantFor, VariantBar } from "./Variants";
 
-type Tab = "chat" | "changes" | "timeline" | "context";
 const TAB_LABEL: Record<Tab, string> = { chat: "Chat", changes: "Changes", timeline: "Timeline", context: "Context" };
 
-export function SessionView({ api, id, tick, onChanged }: { api: Api; id: string; tick: number; onChanged: () => void }) {
+/** A chat's page: header, then its tabs (Chat | Changes | Timeline | Context). The tab is part of the address. */
+export function SessionView({ api, id, tab = "chat", tick, onChanged }: { api: Api; id: string; tab?: Tab; tick: number; onChanged: () => void }) {
   const agents = useAgents();
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("chat");
   const [showInfo, setShowInfo] = useState(false);
   const { variant, reload: reloadVariant } = useVariantFor(api, detail?.session.project_dir ?? null, detail?.session.cwd ?? null);
 
@@ -117,7 +116,7 @@ export function SessionView({ api, id, tick, onChanged }: { api: Api; id: string
         {variant && <VariantBar api={api} variant={variant} onChanged={reloadVariant} />}
         <nav className="tabs" role="tablist">
           {tabs.map((t) => (
-            <button key={t} role="tab" aria-selected={active === t} className={`tab ${active === t ? "active" : ""}`} onClick={() => setTab(t)}>
+            <button key={t} role="tab" aria-selected={active === t} className={`tab ${active === t ? "active" : ""}`} onClick={() => go.session(s.id, t)}>
               {TAB_LABEL[t]}
               {t === "timeline" && detail.children.length > 0 ? ` · ${detail.children.length} subagent${detail.children.length > 1 ? "s" : ""}` : ""}
             </button>
