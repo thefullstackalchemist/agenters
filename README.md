@@ -18,6 +18,24 @@ Agenters records every **Claude Code** session through hooks into a local SQLite
 - **Menu-bar app**: notifications with **Approve / Deny / Open** for Claude Code permission prompts.
 - **Themes**: light and dark, following your OS setting by default, with a System / Light / Dark switch in the top bar.
 
+## Screenshots
+
+**Chat with any agent from Agenters.** Claude Code, Codex and Cursor chats in one list, grouped by project. Tool calls fold into steps; the `/` and mode buttons sit in the chat's left column.
+
+![A Cursor chat in Agenters, with the chat list grouped by project](docs/screenshots/chat.png)
+
+**Start a chat in a variant.** A separate copy of the project on its own branch, so several chats can work in parallel without touching your checkout.
+
+![The New chat screen with "Run in a new variant" and a branch to start from](docs/screenshots/new-chat-variant.png)
+
+**See everything at once.** The graph shows your projects, their chats by agent, and the subagents they started.
+
+![The graph of projects, chats and subagents](docs/screenshots/graph.png)
+
+**Activity from your repos.** Pipeline results and other events from connected GitHub repos, in one feed.
+
+![The Activity feed showing two passed pipelines](docs/screenshots/activity.png)
+
 ## Quickstart
 
 Requires Node 22+ and pnpm 9.
