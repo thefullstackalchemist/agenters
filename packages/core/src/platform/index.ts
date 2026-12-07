@@ -188,3 +188,79 @@ export async function cloneDir(src: string, dst: string, platform: Platform = cu
   if (platform === "linux") return run("cp", ["-R", "--reflink=auto", src, dst]);
   await fs.promises.cp(src, dst, { recursive: true, verbatimSymlinks: true });
 }
+
+/** One running process, from the OS process table. */
+export interface ProcInfo {
+  pid: number;
+  ppid: number;
+  /** Seconds since it started. */
+  elapsedSec: number;
+  /** CPU percent (ps's %cpu). */
+  cpu: number;
+  /** Resident memory in KB. */
+  rssKb: number;
+  command: string;
+}
+
+/** ps's elapsed time "[[dd-]hh:]mm:ss" in seconds. */
+export function parseElapsed(etime: string): number {
+  const [days, rest] = etime.includes("-") ? etime.split("-") : ["0", etime];
+  const parts = rest!.split(":").map(Number);
+  while (parts.length < 3) parts.unshift(0);
+  const [h, m, s] = parts as [number, number, number];
+  return Number(days) * 86400 + h * 3600 + m * 60 + s;
+}
+
+/** Every process (macOS and Linux, via ps). Windows: none (not supported yet). */
+export function listProcesses(): ProcInfo[] {
+  if (isWindows()) return [];
+  let out = "";
+  try {
+    out = execFileSync("ps", ["-A", "-o", "pid=,ppid=,etime=,%cpu=,rss=,command="], { encoding: "utf8", timeout: 4000, maxBuffer: 16 * 1024 * 1024 });
+  } catch {
+    return [];
+  }
+  return out.split("\n").flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+([\d.]+)\s+(\d+)\s+(.*)$/.exec(line);
+    return m ? [{ pid: +m[1]!, ppid: +m[2]!, elapsedSec: parseElapsed(m[3]!), cpu: +m[4]!, rssKb: +m[5]!, command: m[6]! }] : [];
+  });
+}
+
+/**
+ * The file a process writes its output to (its stdout), if it's a file and not a terminal or pipe. `exists`
+ * is false when the file was deleted while the process still writes to it. macOS: lsof; Linux: /proc.
+ */
+export function outputFileOf(pid: number): { path: string; exists: boolean } | undefined {
+  try {
+    let name: string | undefined;
+    if (currentPlatform() === "linux") name = fs.readlinkSync(`/proc/${pid}/fd/1`).replace(/ \(deleted\)$/, "");
+    else if (isMac()) name = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "1", "-Fn"], { encoding: "utf8", timeout: 3000 }).split("\n").find((l) => l.startsWith("n"))?.slice(1);
+    if (!name?.startsWith("/")) return undefined;
+    if (!fs.existsSync(name)) return name.startsWith("/dev/") ? undefined : { path: name, exists: false };
+    return fs.statSync(name).isFile() ? { path: name, exists: true } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** TCP ports each of these processes listens on (lsof, where installed). */
+export function listeningPorts(pids: number[]): Map<number, number[]> {
+  const ports = new Map<number, number[]>();
+  if (!pids.length || isWindows()) return ports;
+  try {
+    const out = execFileSync("lsof", ["-a", "-iTCP", "-sTCP:LISTEN", "-P", "-n", "-p", pids.join(","), "-Fpn"], { encoding: "utf8", timeout: 3000 });
+    let pid = 0;
+    for (const l of out.split("\n")) {
+      if (l.startsWith("p")) pid = Number(l.slice(1));
+      const m = /^n.*:(\d+)$/.exec(l);
+      if (m && pid) {
+        const list = ports.get(pid) ?? [];
+        if (!list.includes(+m[1]!)) list.push(+m[1]!);
+        ports.set(pid, list);
+      }
+    }
+  } catch {
+    /* lsof exits 1 when nothing listens */
+  }
+  return ports;
+}

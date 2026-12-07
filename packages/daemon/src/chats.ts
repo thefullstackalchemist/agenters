@@ -75,6 +75,11 @@ export class ChatManager {
     return this.byKey.get(runKey)?.rowId;
   }
 
+  /** Chats Agenters is running right now, with the agent's process (for its shells). */
+  running(): { rowId: string; pid: number }[] {
+    return [...this.byKey.values()].flatMap((a) => (a.rowId && a.run.pid ? [{ rowId: a.rowId, pid: a.run.pid }] : []));
+  }
+
   find(rowId: string): Active | undefined {
     return [...this.byKey.values()].find((a) => a.rowId === rowId);
   }

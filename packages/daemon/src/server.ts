@@ -23,6 +23,7 @@ import { AutoFix } from "./githost/autofix.js";
 import { variantRoutes } from "./routes/variants.js";
 import { setVariantResolver } from "./services/projects.js";
 import { sessionRoutes } from "./routes/sessions.js";
+import { shellRoutes } from "./routes/shells.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { ScoutManager } from "./scouts/manager.js";
 import { ScoutStore } from "./scouts/store.js";
@@ -177,6 +178,7 @@ export function createDaemon(opts: DaemonOptions) {
   ingestRoutes(router, ctx);
   agentRoutes(router, ctx);
   sessionRoutes(router, ctx);
+  shellRoutes(router, ctx);
   chatRoutes(router, ctx);
   approvalRoutes(router, ctx);
   miscRoutes(router, ctx);

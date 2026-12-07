@@ -1,3 +1,4 @@
+import { ShellsButton } from "./Shells";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, type Api, type Approval, type ChatMessage, type QueuedMessage, type Session } from "../api";
 import { useAgents } from "../agents";
@@ -154,6 +155,8 @@ export function ChatView({ api, session, onSessionChange }: Props) {
 
   return (
     <div className="chat" style={{ "--agent-color": brand.color } as CSSProperties}>
+      {/* Under the "/" in the top-left corner: the shells this chat's agent has running. */}
+      <ShellsButton api={api} sessionId={session.id} />
       {(session.canChat || liveInTerminal) && (
         <SlashButton
           items={slash}

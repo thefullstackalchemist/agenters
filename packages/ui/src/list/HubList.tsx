@@ -6,6 +6,7 @@ import { ScoutMark } from "../scouts/ScoutMark";
 import { goScout } from "../scouts/routes";
 import { useUnread } from "../useUnread";
 import { AssistantRow } from "./AssistantRow";
+import { RunningShells } from "../chat/Shells";
 
 /** The Agenters tab: its own chat, your scouts, and activity. */
 export function HubList({ api, route }: { api: Api; route: Route }) {
@@ -47,6 +48,8 @@ export function HubList({ api, route }: { api: Api; route: Route }) {
           ))}
         </ul>
       )}
+
+      <RunningShells api={api} />
 
       <div className="hub-section">
         <h3>Activity</h3>
