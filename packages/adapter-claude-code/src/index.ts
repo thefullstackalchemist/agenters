@@ -15,6 +15,7 @@ import { claudeUsage } from "./usage.js";
 import { CLAUDE_BRAND } from "./brand.js";
 import { CLAUDE_COMMANDS } from "./commands.js";
 
+import { claudeMcp } from "./mcp.js";
 export * from "./events.js";
 export * from "./settings.js";
 export * from "./normalize.js";
@@ -25,6 +26,7 @@ export * from "./chat.js";
 export * from "./context.js";
 export * from "./usage.js";
 export * from "./paths.js";
+export * from "./mcp.js";
 export * from "./brand.js";
 export * from "./commands.js";
 
@@ -122,6 +124,7 @@ export const claudeCodeAdapter: AgentAdapter = {
   chat: { ...claudeChat, commands: CLAUDE_COMMANDS, modes: CLAUDE_MODES },
   context: claudeContext,
   usage: claudeUsage,
+  mcp: claudeMcp,
 };
 
 export default claudeCodeAdapter;

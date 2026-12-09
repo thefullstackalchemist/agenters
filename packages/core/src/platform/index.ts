@@ -2,7 +2,7 @@
  * The only module allowed to branch on the operating system.
  * Everything else asks this module for OS-specific values.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -269,6 +269,19 @@ export function listeningPorts(pids: number[]): Map<number, number[]> {
  * Run a command line in the user's shell (as typed after "!" in the composer): $SHELL -c on macOS/Linux,
  * cmd /c on Windows. Output is capped; the process is killed after `timeoutMs`.
  */
+/**
+ * Run a program directly (no shell, so arguments are never re-parsed). Fails with its stderr (or stdout) when
+ * it exits non-zero. For agents' own CLIs (e.g. `claude mcp add-json`).
+ */
+export function runFile(bin: string, args: string[], opts: { cwd?: string; timeoutMs?: number; env?: Record<string, string | undefined> } = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { cwd: opts.cwd, timeout: opts.timeoutMs ?? 30_000, maxBuffer: 8_000_000, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, ...opts.env } }, (err, stdout, stderr) => {
+      if (err) reject(new Error((stderr || stdout || err.message).toString().trim().split("\n").slice(-4).join("\n")));
+      else resolve(stdout.toString());
+    });
+  });
+}
+
 export interface ShellRunOptions {
   timeoutMs?: number;
   /** Each stream keeps its last this-many characters (the end of a long log is what matters). */

@@ -8,6 +8,7 @@ import path from "node:path";
 import type { AccessEntry, CollectAccessContext } from "@agenters/core";
 import { toStoredPath } from "@agenters/core";
 import { claudeManagedSettingsPath, homeDir } from "@agenters/core";
+import { claudeJsonPath } from "./mcp.js";
 
 export interface AccessSources {
   userSettings: string;
@@ -21,7 +22,7 @@ export function defaultAccessSources(): AccessSources {
   return {
     userSettings: path.join(claudeDir, "settings.json"),
     managedSettings: claudeManagedSettingsPath(),
-    claudeJson: path.join(homeDir(), ".claude.json"),
+    claudeJson: claudeJsonPath(),
   };
 }
 

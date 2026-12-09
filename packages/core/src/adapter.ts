@@ -20,7 +20,7 @@
  */
 import type { AgenterEvent, AgentId, AccessEntry, ApprovalDecision, CollectAccessContext, InstallResult } from "./types.js";
 import type { ChatAttachment, ChatMessage, ChatStreamEvent, ContextFile, HistorySession, LiveProcess } from "./chat.js";
-import type { AgentAsk, AgentBrand, AskReply, UsageInfo } from "@agenters/shared";
+import type { AgentAsk, AgentBrand, AskReply, McpScope, McpServer, McpServerSpec, McpTransport, UsageInfo } from "@agenters/shared";
 
 
 export interface InstallOptions {
@@ -192,6 +192,23 @@ export interface AgentAdapter {
   readonly chat?: ChatCapability;
   readonly context?: ContextCapability;
   readonly usage?: UsageCapability;
+  readonly mcp?: McpCapability;
+}
+
+/**
+ * The agent's MCP servers, through its own config and CLI. `project` is a project folder, for scopes that
+ * are per project. Listing never returns env or header values.
+ */
+export interface McpCapability {
+  scopes: McpScope[];
+  transports: McpTransport[];
+  /** Can set HTTP headers when adding. */
+  headers: boolean;
+  list(project?: string): Promise<McpServer[]>;
+  add(spec: McpServerSpec, scope: string, project?: string): Promise<void>;
+  remove(name: string, scope: string, project?: string): Promise<void>;
+  /** Turn a server off without removing it, where the agent supports that. */
+  setEnabled?(name: string, enabled: boolean, scope: string, project?: string): Promise<void>;
 }
 
 export type AdapterFactory = () => AgentAdapter | Promise<AgentAdapter>;

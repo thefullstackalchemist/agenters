@@ -34,3 +34,20 @@
   .file-row .muted:nth-of-type(3), .file-row .muted:nth-of-type(4) { display: none; }
   .info-toggle { display: none; }
 }
+
+/* Settings → MCP servers (McpCard.tsx). */
+.mcp-card .seg { margin: 0.25rem 0 0.5rem; }
+.mcp-project { flex: 1; min-width: 16rem; }
+.mcp-project select, .mcp-add select, .mcp-add input { padding: 0.4375rem 0.625rem; border-radius: 0.625rem; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+.mcp-list { list-style: none; margin: 0 0 0.5rem; padding: 0; border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; }
+.mcp-server { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; border-top: 1px solid var(--border); }
+.mcp-server:first-child { border-top: 0; }
+.mcp-server.off { opacity: 0.6; }
+.mcp-main { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.375rem 0.5rem; }
+.mcp-tag { font-size: 0.6875rem; font-weight: 700; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 0.0625rem 0.5rem; }
+.mcp-what { flex-basis: 100%; font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-keys { flex-basis: 100%; font-size: 0.71875rem; color: var(--muted); }
+.mcp-keys::before { content: "Keys: "; font-weight: 700; }
+.mcp-actions { display: flex; gap: 0.375rem; flex: none; }
+.mcp-add .row .field { flex: 1; min-width: 10rem; }
+.warn-text { color: var(--amber); }

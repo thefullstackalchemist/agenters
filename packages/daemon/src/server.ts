@@ -24,6 +24,7 @@ import { variantRoutes } from "./routes/variants.js";
 import { setVariantResolver } from "./services/projects.js";
 import { sessionRoutes } from "./routes/sessions.js";
 import { changesRoutes } from "./routes/changes.js";
+import { mcpRoutes } from "./routes/mcp.js";
 import { Checkpoints } from "./checkpoints.js";
 import { BangRuns } from "./services/bang.js";
 import { shellRoutes } from "./routes/shells.js";
@@ -186,6 +187,7 @@ export function createDaemon(opts: DaemonOptions) {
   sessionRoutes(router, ctx);
   shellRoutes(router, ctx);
   changesRoutes(router, ctx);
+  mcpRoutes(router, ctx);
   chatRoutes(router, ctx);
   approvalRoutes(router, ctx);
   miscRoutes(router, ctx);
