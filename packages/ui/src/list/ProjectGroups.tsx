@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { baseName, hueOf } from "@agenters/shared";
+import { ACTIVE_ACTIVITIES, baseName, hueOf } from "@agenters/shared";
 import type { Project, Session } from "../api";
 import { useAgents } from "../agents";
 import { AgentGlyph } from "../components/AgentGlyph";
@@ -52,6 +52,14 @@ export function ProjectGroups({
 }) {
   const perAgent = new Map(projects.map((p) => [p.project_dir, p.agents]));
   const [folded, setFolded] = useState(loadFolded);
+  /** Projects whose idle chats you've revealed (they hide again when nothing there is active). */
+  const [showIdle, setShowIdle] = useState<Set<string>>(() => new Set());
+  const toggleIdle = (dir: string) =>
+    setShowIdle((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(dir)) next.add(dir);
+      return next;
+    });
   const list = useRef<HTMLUListElement>(null);
   const agents = useAgents();
 
@@ -82,6 +90,14 @@ export function ProjectGroups({
         const open = !folded.has(dir);
         const busy = chats.find((c) => c.activity === "working" || c.activity === "waiting");
         const others = agent ? Object.entries(perAgent.get(dir) ?? {}).filter(([id]) => id !== agent) : [];
+        // With something going on here, idle chats fold away behind a +/− line, so this project doesn't push the others down.
+        // The chat you have open always shows, but opening one doesn't fold its project.
+        const active = (c: Session) => ACTIVE_ACTIVITIES.includes(c.activity) || finished.has(c.id);
+        const awake = (c: Session) => active(c) || c.id === selectedId;
+        const idle = chats.filter((c) => !awake(c)).length;
+        const canFold = idle > 0 && chats.some(active);
+        const idleShown = !canFold || showIdle.has(dir);
+        const visible = idleShown ? chats : chats.filter(awake);
         return (
           <li key={dir} className={`project-group ${open ? "open" : ""} ${!open && chats.some((c) => finished.has(c.id)) ? "has-finished" : ""}`} data-project={dir} style={{ "--pill-h": String(hueOf(dir)) } as CSSProperties}>
             <div className="group-head">
@@ -105,9 +121,15 @@ export function ProjectGroups({
                 );
               })}
             </div>
+            {open && canFold && (
+              <button className="group-idle" aria-expanded={idleShown} title={idleShown ? "Hide the idle chats" : "Show the idle chats too"} onClick={() => toggleIdle(dir)}>
+                <span className="group-idle-icon" aria-hidden="true">{idleShown ? "−" : "+"}</span>
+                <span>{idleShown ? `Hide ${idle} idle` : `${idle} idle`}</span>
+              </button>
+            )}
             {open && (
               <ul className="group-chats">
-                {chats.map((s) => (
+                {visible.map((s) => (
                   <li key={s.id}>
                     <SessionRow s={s} selected={s.id === selectedId} finished={finished.has(s.id)} />
                   </li>
