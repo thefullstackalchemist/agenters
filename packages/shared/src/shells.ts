@@ -17,6 +17,11 @@ export interface AgentShell {
   output?: string;
   /** Its output file was deleted while it still runs (so there's nothing to tail). */
   outputGone?: boolean;
+  /**
+   * Started from this chat's project while the chat was going, then left running on its own (e.g. `npm run dev &`):
+   * the shell that started it has exited, so it's no longer under the agent.
+   */
+  detached?: boolean;
 }
 
 /** The shells of one chat, for lists across chats. */

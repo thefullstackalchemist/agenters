@@ -1,4 +1,4 @@
-import { platform, shellsOf, stopTree, tailFile, type ChatShells, type SessionRow } from "@agenters/core";
+import { detachedServers, platform, shellsOf, stopTree, tailFile, type AgentShell, type ChatShells, type SessionRow } from "@agenters/core";
 import type { DaemonContext } from "../context.js";
 import { HttpError } from "../http.js";
 import type { Router } from "../router.js";
@@ -16,18 +16,35 @@ export function shellRoutes(r: Router, ctx: DaemonContext) {
     if (!s) throw new HttpError(404, "no such session");
     return s;
   };
+  /** When a chat was going: from its start to now while its agent runs, else to when it was last seen. */
+  const span = (s: SessionRow, live: boolean) => ({ from: Date.parse(s.started_at), to: live ? Date.now() : Date.parse(s.last_seen) });
+  /**
+   * Servers left running in the chat's folder while it was going. When several chats there overlap, a server
+   * goes to the latest one started before it.
+   */
+  const detachedOf = (s: SessionRow, attached: AgentShell[]): AgentShell[] => {
+    if (!s.cwd) return [];
+    const mine = span(s, !!agentPid(s));
+    const taken = new Set(attached.map((x) => x.pid));
+    const others = (store.db.prepare("SELECT * FROM sessions WHERE cwd = ? AND kind = 'session' AND id != ?").all(s.cwd, s.id) as SessionRow[]).map((o) => span(o, !!agentPid(o)));
+    return detachedServers(s.cwd, mine.from, mine.to).filter((d) => {
+      const t = Date.parse(d.startedAt);
+      return !taken.has(d.pid) && !others.some((o) => o.from > mine.from && o.from <= t + 60_000 && o.to >= t - 60_000);
+    });
+  };
+  const shellsFor = (s: SessionRow): AgentShell[] => {
+    const root = agentPid(s);
+    const attached = root ? shellsOf(root) : [];
+    return [...attached, ...detachedOf(s, attached)];
+  };
   /** The chat's shell with this pid, re-checked against the process table (never trust the pid alone). */
   const shell = (s: SessionRow, pid: number) => {
-    const root = agentPid(s);
-    const sh = root ? shellsOf(root).find((x) => x.pid === pid) : undefined;
+    const sh = shellsFor(s).find((x) => x.pid === pid);
     if (!sh) throw new HttpError(404, "that shell isn't running under this chat");
     return sh;
   };
 
-  r.get("/api/sessions/:id/shells", ({ params }) => {
-    const root = agentPid(chat(params.id!));
-    return { shells: root ? shellsOf(root) : [] };
-  });
+  r.get("/api/sessions/:id/shells", ({ params }) => ({ shells: shellsFor(chat(params.id!)) }));
 
   r.get("/api/shells", () => {
     const procs = platform.listProcesses();

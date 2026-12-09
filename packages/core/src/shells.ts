@@ -36,24 +36,70 @@ export function shellsOf(agentPid: number, procs: ProcInfo[] = platform.listProc
   const trees = shells.map((s) => [s, ...descendants(s.pid, procs)]);
   const ports = platform.listeningPorts(trees.flat().map((p) => p.pid));
   return shells.map((s, i) => {
-    const tree = trees[i]!;
     const out = platform.outputFileOf(s.pid);
     const task = out && /\/tasks\/([^/]+)\.output$/.exec(out.path);
     return {
-      pid: s.pid,
-      command: shellCommand(s.command),
-      startedAt: new Date(now - s.elapsedSec * 1000).toISOString(),
-      runningSec: s.elapsedSec,
-      cpu: Math.round(tree.reduce((a, p) => a + p.cpu, 0) * 10) / 10,
-      memMb: Math.round(tree.reduce((a, p) => a + p.rssKb, 0) / 1024),
-      processes: tree.length,
-      ports: [...new Set(tree.flatMap((p) => ports.get(p.pid) ?? []))].sort((a, b) => a - b),
+      ...describe(s, trees[i]!, ports, now),
       background: !!task,
       taskId: task ? task[1] : undefined,
       output: out?.exists ? out.path : undefined,
       outputGone: out ? !out.exists : undefined,
     };
   });
+}
+
+/** One shell or server as listed: its whole process tree summed. */
+function describe(s: ProcInfo, tree: ProcInfo[], ports: Map<number, number[]>, now: number): Omit<AgentShell, "background"> {
+  return {
+    pid: s.pid,
+    command: shellCommand(s.command),
+    startedAt: new Date(now - s.elapsedSec * 1000).toISOString(),
+    runningSec: s.elapsedSec,
+    cpu: Math.round(tree.reduce((a, p) => a + p.cpu, 0) * 10) / 10,
+    memMb: Math.round(tree.reduce((a, p) => a + p.rssKb, 0) / 1024),
+    processes: tree.length,
+    ports: [...new Set(tree.flatMap((p) => ports.get(p.pid) ?? []))].sort((a, b) => a - b),
+  };
+}
+
+const inside = (cwd: string, dir: string) => cwd === dir || cwd.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+const real = (p: string) => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
+/**
+ * Servers left running in a project: a process listening on a port whose topmost ancestor was handed to the
+ * system (parent pid 1) because the shell that started it exited, working in `dir`, and started between `from`
+ * and `to` (ms). That's what `npm run dev &` or `nohup … &` from an agent's Bash leaves behind.
+ */
+export function detachedServers(dir: string, from: number, to: number, procs: ProcInfo[] = platform.listProcesses(), now = Date.now()): AgentShell[] {
+  const ports = platform.listeningPorts();
+  if (!ports.size) return [];
+  const byPid = new Map(procs.map((p) => [p.pid, p]));
+  const roots = new Map<number, ProcInfo>();
+  for (const pid of ports.keys()) {
+    let p = byPid.get(pid);
+    for (let hops = 0; p && p.ppid > 1 && hops < 32; hops++) p = byPid.get(p.ppid);
+    if (!p || p.ppid !== 1 || p.pid === process.pid) continue;
+    const started = now - p.elapsedSec * 1000;
+    if (started >= from - 60_000 && started <= to + 60_000) roots.set(p.pid, p);
+  }
+  if (!roots.size) return [];
+  const cwds = platform.cwdsOf([...roots.keys()]);
+  return [...roots.values()]
+    .filter((r) => {
+      const cwd = cwds.get(r.pid);
+      return !!cwd && (inside(cwd, dir) || inside(cwd, real(dir)));
+    })
+    .map((r) => {
+      const d = describe(r, [r, ...descendants(r.pid, procs)], ports, now);
+      // "/opt/…/Python -m http.server 8765" reads as "Python -m http.server 8765".
+      return { ...d, command: d.command.replace(/^\/\S*\/([^/\s]+)/, "$1"), background: true, detached: true };
+    });
 }
 
 /** The end of a file: up to `bytes`, starting at a line. */

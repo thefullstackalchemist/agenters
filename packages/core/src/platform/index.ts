@@ -243,12 +243,39 @@ export function outputFileOf(pid: number): { path: string; exists: boolean } | u
   }
 }
 
-/** TCP ports each of these processes listens on (lsof, where installed). */
-export function listeningPorts(pids: number[]): Map<number, number[]> {
-  const ports = new Map<number, number[]>();
-  if (!pids.length || isWindows()) return ports;
+/** Each process's working directory (not on Windows). */
+export function cwdsOf(pids: number[]): Map<number, string> {
+  const out = new Map<number, string>();
+  if (!pids.length || isWindows()) return out;
+  if (currentPlatform() === "linux") {
+    for (const pid of pids) {
+      try {
+        out.set(pid, fs.readlinkSync(`/proc/${pid}/cwd`));
+      } catch {
+        /* gone, or not ours */
+      }
+    }
+    return out;
+  }
   try {
-    const out = execFileSync("lsof", ["-a", "-iTCP", "-sTCP:LISTEN", "-P", "-n", "-p", pids.join(","), "-Fpn"], { encoding: "utf8", timeout: 3000 });
+    let pid = 0;
+    for (const l of execFileSync("lsof", ["-a", "-d", "cwd", "-p", pids.join(","), "-Fpn"], { encoding: "utf8", timeout: 3000 }).split("\n")) {
+      if (l.startsWith("p")) pid = Number(l.slice(1));
+      else if (l.startsWith("n") && pid) out.set(pid, l.slice(1));
+    }
+  } catch {
+    /* lsof exits 1 when it finds none */
+  }
+  return out;
+}
+
+/** TCP ports each of these processes listens on, or every process when `pids` is left out (lsof, where installed). */
+export function listeningPorts(pids?: number[]): Map<number, number[]> {
+  const ports = new Map<number, number[]>();
+  if ((pids && !pids.length) || isWindows()) return ports;
+  try {
+    const only = pids ? ["-a", "-p", pids.join(",")] : [];
+    const out = execFileSync("lsof", ["-iTCP", "-sTCP:LISTEN", "-P", "-n", ...only, "-Fpn"], { encoding: "utf8", timeout: 3000 });
     let pid = 0;
     for (const l of out.split("\n")) {
       if (l.startsWith("p")) pid = Number(l.slice(1));
