@@ -6,7 +6,7 @@ export interface ChatModeInfo {
 }
 
 export type { ConnectionInfo, GitHostKind, GitHostKindInfo, RemoteEvent, RepoRef };
-import type { AgentAsk, AgentBrand, AgentShell, ChangesScope, ChatChanges, AskReply, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
+import type { AgentAsk, AgentBrand, AgentMcp, AgentShell, ChangesScope, ChatChanges, McpServerSpec, AskReply, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
 export type { AgentBrand, AgentShell, ChatShells, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
 
 export interface ProviderTest {
@@ -510,6 +510,20 @@ export class Api {
   }
   shellTail(id: string, pid: number, bytes = 16_000) {
     return this.req<{ text: string | null; size: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/tail?bytes=${bytes}`);
+  }
+  /** Every agent's MCP servers: for all projects, plus this project's when given. */
+  mcp(project?: string) {
+    return this.req<{ agents: AgentMcp[] }>(`/api/mcp${project ? `?project=${encodeURIComponent(project)}` : ""}`).then((r) => r.agents);
+  }
+  addMcp(agent: string, spec: McpServerSpec, scope: string, project?: string) {
+    return this.req<{ ok: boolean }>(`/api/mcp/${encodeURIComponent(agent)}`, { method: "POST", body: JSON.stringify({ spec, scope, project }) });
+  }
+  removeMcp(agent: string, name: string, scope: string, project?: string) {
+    const q = new URLSearchParams({ scope, ...(project ? { project } : {}) });
+    return this.req<{ ok: boolean }>(`/api/mcp/${encodeURIComponent(agent)}/${encodeURIComponent(name)}?${q}`, { method: "DELETE" });
+  }
+  setMcpEnabled(agent: string, name: string, enabled: boolean, scope: string, project?: string) {
+    return this.req<{ ok: boolean }>(`/api/mcp/${encodeURIComponent(agent)}/${encodeURIComponent(name)}/enabled`, { method: "POST", body: JSON.stringify({ enabled, scope, project }) });
   }
   /** What the chat changed in its project since its latest turn started, or its first. */
   changes(id: string, scope: ChangesScope, summary = false) {

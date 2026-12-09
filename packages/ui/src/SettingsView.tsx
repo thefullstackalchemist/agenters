@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { PROVIDER_DEFAULTS } from "@agenters/shared";
 import type { Api, ProviderKind, ProviderSettings, ProviderTest } from "./api";
 import { ConnectionsCard } from "./ConnectionsCard";
+import { McpCard } from "./McpCard";
 import { VariantsCard } from "./Variants";
 
-/** Settings: the harness model provider (OpenRouter or Ollama). */
+/** Settings: the harness model provider, MCP servers, connections and variants. */
 export function SettingsView({ api }: { api: Api }) {
   const [saved, setSaved] = useState<ProviderSettings | null | undefined>();
   const [store, setStore] = useState<"keychain" | "file">("keychain");
@@ -22,6 +23,7 @@ export function SettingsView({ api }: { api: Api }) {
         </p>
         {saved === undefined ? <div className="empty">Loading…</div> : <ProviderForm api={api} saved={saved} store={store} onSaved={setSaved} />}
       </section>
+      <McpCard api={api} />
       <ConnectionsCard api={api} />
       <VariantsCard api={api} />
     </article>
