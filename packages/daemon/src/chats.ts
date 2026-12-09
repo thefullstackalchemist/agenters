@@ -282,6 +282,12 @@ export class ChatManager {
       void a.firstCheckpoint?.then((snap) => snap && this.checkpoints?.record(rowId, snap));
     }
     if (ev.type === "permission") void this.onPermission(a, ev);
+    // The agent working with no message from you (a background task finished, or it took up something sent
+    // mid-turn): it's busy again, so what you send next waits in the queue instead of cutting in.
+    if (!a.busy && (ev.type === "delta" || ev.type === "permission" || (ev.type === "message" && ev.message.role === "assistant"))) {
+      a.busy = true;
+      if (a.rowId) this.store.setStatus(a.rowId, "running");
+    }
     if (ev.type === "turn_end") a.busy = false;
     if (ev.type === "mode" && ev.mode) a.mode = ev.mode;
     if (ev.type === "usage") a.usage = { ...a.usage, ...Object.fromEntries(Object.entries(ev.usage).filter(([, v]) => v !== undefined)) };

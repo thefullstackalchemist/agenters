@@ -77,6 +77,7 @@ function ShellsPanel({ api, sessionId, shells, onClose, onChanged }: { api: Api;
               <span className="shell-meta">
                 {uptime(s.runningSec)} · {s.cpu}% CPU · {s.memMb} MB{s.processes > 1 ? ` · ${s.processes} processes` : ""}
                 {!s.background && " · running now"}
+                {s.detached && " · on its own"}
               </span>
             </button>
             <span className="shell-actions">
@@ -133,7 +134,9 @@ function ShellTail({ api, sessionId, shell }: { api: Api; sessionId: string; she
   if (!shell.output)
     return (
       <p className="shell-tail-empty muted small">
-        {shell.outputGone ? "Its output file was deleted while it still runs, so there's nothing to show." : shell.background ? "No output file." : "Running in the foreground: its output shows in the chat when it finishes."}
+        {shell.detached
+          ? "Started from this chat, then left running on its own after the command that started it returned. Its output isn't saved anywhere Agenters can read."
+          : shell.outputGone ? "Its output file was deleted while it still runs, so there's nothing to show." : shell.background ? "No output file." : "Running in the foreground: its output shows in the chat when it finishes."}
       </p>
     );
   return (

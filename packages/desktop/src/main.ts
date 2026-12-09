@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentersPaths, ensureConfig, platform, type AgentAdapter } from "@agenters/core";
 import { BUILTIN_ADAPTERS } from "@agenters/daemon/builtins";
-import type { DesktopState } from "@agenters/shared";
+import type { ApprovalScope, DesktopState } from "@agenters/shared";
 import { DaemonClient } from "./daemon-client.js";
 import { DesktopModel, stripPermissionPrefix, type PendingApproval } from "./model.js";
 import { Notifier } from "./notifications.js";
@@ -83,8 +83,8 @@ function openUi(sessionId?: string, route?: string) {
   if (platform.isMac()) app.dock?.show();
 }
 
-async function decide(id: string, decision: "allow" | "deny") {
-  await client.send("POST", `/api/approvals/${encodeURIComponent(id)}`, { decision });
+async function decide(id: string, decision: "allow" | "deny", scope: ApprovalScope = "once") {
+  await client.send("POST", `/api/approvals/${encodeURIComponent(id)}`, { decision, scope });
 }
 
 function installHooks(adapter: AgentAdapter) {
@@ -104,7 +104,7 @@ function setIsland(on: boolean) {
   prefs.island = on;
   savePrefs(prefs);
   if (on) {
-    island ??= new IslandWindow({ uiDir, preload: path.join(here, "preload-island.cjs") }, { decide: (id, d) => void decide(id, d), open: (id) => openUi(id) });
+    island ??= new IslandWindow({ uiDir, preload: path.join(here, "preload-island.cjs") }, { decide: (id, d, scope) => void decide(id, d, scope), open: (id) => openUi(id) });
     island.show();
     island.update(model.state);
   } else island?.hide();

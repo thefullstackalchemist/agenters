@@ -1,6 +1,6 @@
 {
   "name": "@agenters/adapter-codex",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Agenters plug-in for OpenAI Codex",
   "license": "MIT",
   "type": "module",

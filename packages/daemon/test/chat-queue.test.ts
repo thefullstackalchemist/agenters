@@ -24,7 +24,7 @@ function fakeAdapter() {
     },
   };
   const adapter: AgentAdapter = { id: "fake", displayName: "Fake", chat: { available: () => ({ ok: true, command: "fake" }), start: (o) => (o.prompt && sent.push(o.prompt), run) } };
-  return { adapter, sent, interrupts: () => interrupts, endTurn: () => emit({ type: "turn_end", ok: true }), exit: () => emit({ type: "exit", code: 0 }) };
+  return { adapter, sent, interrupts: () => interrupts, emit: (ev: ChatStreamEvent) => emit(ev), endTurn: () => emit({ type: "turn_end", ok: true }), exit: () => emit({ type: "exit", code: 0 }) };
 }
 
 let daemon: Daemon;
@@ -44,6 +44,21 @@ async function setup() {
 }
 
 describe("messages sent while the agent works", () => {
+  it("queues behind work the agent took up on its own after its turn ended (a background task finishing)", async () => {
+    const { fake, post, id, queue } = await setup();
+    fake.endTurn();
+    await tick();
+    // No message from you, but the agent starts working again.
+    fake.emit({ type: "delta", messageId: "m2", text: "The build finished, checking…" });
+    await tick();
+    await post("/api/chat", { sessionId: id, text: "/compact" });
+    expect(fake.sent).toEqual(["first"]);
+    expect((await queue()).map((q) => q.text)).toEqual(["/compact"]);
+    fake.endTurn();
+    await tick();
+    expect(fake.sent).toEqual(["first", "/compact"]);
+  });
+
   it("waits in a queue and goes out one per turn, in order", async () => {
     const { fake, post, id, queue } = await setup();
     await post("/api/chat", { sessionId: id, text: "second" });

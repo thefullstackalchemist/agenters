@@ -55,6 +55,39 @@ export function listClaudeMcp(project?: string, claudeJson = claudeJsonPath()): 
   return out;
 }
 
+/**
+ * One line of `claude mcp list` for a claude.ai connector ("claude.ai SHADO: https://host/… - ✔ Connected"):
+ * its name, host (not the full URL, which can carry a token) and status.
+ */
+export function claudeAiConnector(line: string): McpServer | undefined {
+  const m = /^claude\.ai (.+?): (\S+) - [^\p{L}]*(.+)$/u.exec(line.trim());
+  if (!m) return undefined;
+  let host = m[2]!;
+  try {
+    host = new URL(m[2]!).host;
+  } catch {
+    /* not a URL: keep as is */
+  }
+  const status = m[3]!.trim();
+  return { name: m[1]!, scope: "claude.ai", transport: "http", url: host, envKeys: [], headerKeys: [], enabled: /connected/i.test(status) && !/fail|not/i.test(status), readOnly: true, status };
+}
+
+const CONNECTORS_TTL_MS = 5 * 60_000;
+let connectors: { at: number; list: Promise<McpServer[]> } | undefined;
+
+/**
+ * Connectors from the user's claude.ai account, which Claude Code fetches when signed in: only `claude mcp list`
+ * shows them, and it connects to every server to check it, so the answer is kept for a few minutes.
+ */
+export function claudeAiConnectors(): Promise<McpServer[]> {
+  if (connectors && Date.now() - connectors.at < CONNECTORS_TTL_MS) return connectors.list;
+  const list = claude(["mcp", "list"])
+    .then((out) => out.split("\n").flatMap((l) => claudeAiConnector(l) ?? []))
+    .catch(() => ((connectors = undefined), []));
+  connectors = { at: Date.now(), list };
+  return list;
+}
+
 /** The JSON `claude mcp add-json` takes for a server. */
 export function claudeServerJson(spec: McpServerSpec): Json {
   if (spec.transport === "stdio") return { type: "stdio", command: spec.command, args: spec.args ?? [], env: spec.env ?? {} };
@@ -72,10 +105,12 @@ export const claudeMcp: McpCapability = {
     { id: "user", label: "All projects", description: "Yours, in every project (~/.claude.json)", perProject: false },
     { id: "local", label: "This project, just you", description: "Only you, only in this folder", perProject: true },
     { id: "project", label: "This project, shared", description: "In the folder's .mcp.json, for everyone who works on it", perProject: true },
+    { id: "claude.ai", label: "claude.ai account", description: "Connectors from your claude.ai account (Settings → Connectors there)", perProject: false, readOnly: true },
   ],
   transports: ["stdio", "http", "sse"],
   headers: true,
-  list: async (project) => listClaudeMcp(project),
+  // Local servers always; account connectors when the (slow) check answers in time, else on the next visit.
+  list: async (project) => [...listClaudeMcp(project), ...(await Promise.race([claudeAiConnectors(), new Promise<McpServer[]>((ok) => setTimeout(() => ok([]), 10_000))]))],
   add: async (spec, scope, project) => void (await claude(["mcp", "add-json", "-s", scope, spec.name, JSON.stringify(claudeServerJson(spec))], project)),
   remove: async (name, scope, project) => void (await claude(["mcp", "remove", "-s", scope, name], project)),
 };

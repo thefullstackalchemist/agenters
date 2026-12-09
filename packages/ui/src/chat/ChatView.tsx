@@ -96,9 +96,13 @@ export function ChatView({ api, session, onSessionChange }: Props) {
           // What the agent reports is the truth (it changes mode itself, e.g. on leaving plan mode).
           if (typeof ev.mode === "string") setMode(ev.mode);
           if (ev.error) setError(`Couldn't switch mode: ${String(ev.error)}`);
-        } else if (ev.type === "delta") setStreamText((t) => t + String(ev.text ?? ""));
-        else if (ev.type === "message") {
+        } else if (ev.type === "delta") {
+          // Working with no message from you (e.g. a background task finished): busy, so what you send waits its turn.
+          setBusy(true);
+          setStreamText((t) => t + String(ev.text ?? ""));
+        } else if (ev.type === "message") {
           const m = ev.message as ChatMessage;
+          if (m.role === "assistant") setBusy(true);
           setLiveMsgs((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
           if (m.role === "assistant" && m.blocks.some((b) => b.type === "text")) setStreamText("");
         } else if (ev.type === "user_sent") {

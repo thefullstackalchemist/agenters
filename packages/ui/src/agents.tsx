@@ -20,7 +20,17 @@ const Ctx = createContext<Agents>({ list: [], get: () => undefined, brand: (id) 
 export function AgentsProvider({ api, children }: { api: Api; children: ReactNode }) {
   const [list, setList] = useState<AgentInfo[]>([]);
   const reload = useCallback(() => void api.agents().then(setList, () => {}), [api]);
-  useEffect(reload, [reload]);
+  // Until it loads (e.g. the daemon is still starting), keep trying: without it chats lose their modes and commands.
+  useEffect(() => {
+    let tries = 0;
+    let timer: number | undefined;
+    const load = () =>
+      api.agents().then(setList, () => {
+        if (++tries < 30) timer = window.setTimeout(load, Math.min(1000 * tries, 5000));
+      });
+    void load();
+    return () => window.clearTimeout(timer);
+  }, [api]);
   useEffect(() => api.subscribe((type, data) => type === "chat" && (data as { event?: { type?: string } }).event?.type === "started" && reload()), [api, reload]);
   const value = useMemo<Agents>(() => {
     const byId = new Map(list.map((a) => [a.id, a]));

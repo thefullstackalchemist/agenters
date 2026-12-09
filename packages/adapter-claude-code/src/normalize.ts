@@ -2,6 +2,17 @@ import type { AgenterEvent, AccessEntry, EventType, SessionHint, SessionStatus }
 import { toStoredPath } from "@agenters/core";
 import { FILE_EDIT_TOOLS } from "./events.js";
 
+/**
+ * Claude Code's record of a slash command (`<command-name>/clear</command-name>…`) or of its output: not
+ * something the user said, so never a chat's title. `/clear` starts a new transcript with only this in it.
+ */
+export function isCommandRecord(text: string): boolean {
+  return /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat)>/.test(text);
+}
+
+/** A typed slash command (`/clear`, `/model opus`) or its record: a poor name for a chat. */
+export const isCommandText = (text: string): boolean => /^\s*\/[A-Za-z]/.test(text) || isCommandRecord(text);
+
 export const AGENT_ID = "claude-code";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
@@ -101,7 +112,7 @@ export function normalizeClaudeEvent(raw: Record<string, unknown>, receivedAt?: 
       type = "prompt";
       summary = oneLine(prompt) || "(empty prompt)";
       status = "running";
-      session.name = str(raw.session_title) ?? (prompt ? oneLine(prompt, 80) : undefined);
+      session.name = str(raw.session_title) ?? (prompt && !isCommandText(prompt) ? oneLine(prompt, 80) : undefined);
       break;
     }
     case "PostToolUse":

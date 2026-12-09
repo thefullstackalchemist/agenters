@@ -56,4 +56,23 @@ describe("messages typed while Claude works", () => {
     expect(asideOf(q({ prompt: "<task-notification>", commandMode: "task-notification" }))).toBeUndefined();
     expect(asideOf({ type: "user", message: { content: "hi" } })).toBeUndefined();
   });
+
+  it("never titles a chat with a slash-command record, and skips chats that are only one (/clear)", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "agenters-hist-"));
+    const dir = path.join(root, encodeProjectDir("/Users/me/app"));
+    fs.mkdirSync(dir);
+    const cmd = (id: string, name: string) => ({ type: "user", uuid: `c-${id}`, sessionId: id, cwd: "/Users/me/app", timestamp: "2026-12-01T10:00:00Z", message: { role: "user", content: `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args></command-args>` } });
+    const out = (id: string) => ({ type: "user", uuid: `o-${id}`, sessionId: id, timestamp: "2026-12-01T10:00:01Z", message: { role: "user", content: "<local-command-stdout></local-command-stdout>" } });
+    const write = (id: string, lines: object[]) => fs.writeFileSync(path.join(dir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    write("cleared", [cmd("cleared", "clear"), out("cleared")]);
+    write("model-first", [
+      cmd("model-first", "model"),
+      out("model-first"),
+      { type: "user", uuid: "u1", sessionId: "model-first", timestamp: "2026-12-01T10:00:02Z", message: { role: "user", content: "Add dark mode" } },
+      { type: "assistant", uuid: "a1", sessionId: "model-first", timestamp: "2026-12-01T10:00:03Z", message: { id: "m", role: "assistant", content: [{ type: "text", text: "On it" }] } },
+    ]);
+    const sessions = listHistorySessions(root);
+    expect(sessions.map((s) => [s.externalSessionId, s.title])).toEqual([["model-first", "Add dark mode"]]);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
 });

@@ -26,7 +26,14 @@ export interface PendingApprovalView {
   project: string;
   /** Set when it needs answers (a question, a plan): the island offers Answer, which opens the chat. */
   asks?: "questions" | "plan" | "form" | "url";
+  /** The tool asking (e.g. "Bash"), for "Always allow Bash". */
+  tool?: string;
+  /** An allow can be remembered for the rest of the chat (chats Agenters runs). */
+  canRemember?: boolean;
 }
+
+/** Allow just this once, this tool for the rest of the chat, or every tool for the rest of the chat. */
+export type ApprovalScope = "once" | "tool" | "all";
 
 export interface IslandToast {
   kind: "done" | "input" | "error" | "info";
@@ -49,7 +56,7 @@ export interface IslandBridge {
   onState(cb: (s: DesktopState) => void): void;
   onToast(cb: (t: IslandToast) => void): void;
   setInteractive(on: boolean): void;
-  decide(id: string, decision: "allow" | "deny"): void;
+  decide(id: string, decision: "allow" | "deny", scope?: ApprovalScope): void;
   open(sessionId?: string): void;
 }
 

@@ -32,3 +32,12 @@ describe("Claude MCP servers", () => {
     expect(claudeServerJson({ name: "b", transport: "http", url: "https://x/mcp", headers: {} })).toEqual({ type: "http", url: "https://x/mcp" });
   });
 });
+
+describe("claude.ai connectors", () => {
+  it("reads `claude mcp list` lines: name, host only, status", async () => {
+    const { claudeAiConnector } = await import("../src/mcp.js");
+    expect(claudeAiConnector("claude.ai SHADO: https://shado.example.run.app/mcp/secret-path - ✔ Connected")).toMatchObject({ name: "SHADO", scope: "claude.ai", url: "shado.example.run.app", enabled: true, readOnly: true, status: "Connected" });
+    expect(claudeAiConnector("claude.ai Linear: https://mcp.linear.app/mcp - ! Needs authentication")).toMatchObject({ name: "Linear", enabled: false, status: "Needs authentication" });
+    expect(claudeAiConnector("gh: npx -y gh-mcp - ✔ Connected")).toBeUndefined();
+  });
+});

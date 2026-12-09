@@ -58,6 +58,8 @@ export class DesktopModel {
           detail: stripPermissionPrefix(p.summary),
           project: s?.project ?? "",
           asks: p.ask?.kind,
+          tool: p.tool,
+          canRemember: p.canRemember,
         };
       }),
       usage: this.usage,

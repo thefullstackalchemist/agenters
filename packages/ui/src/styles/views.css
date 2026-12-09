@@ -27,7 +27,7 @@
 @media (max-width: 47.5rem) {
   .detail-head.compact { padding: 0.75rem 1rem 0; }
   .tab-body { padding: 0.875rem 1rem 2.5rem; }
-  .chat-scroll { padding: 0.875rem 1rem 0.625rem; }
+  .chat-scroll { padding: 0.875rem 1rem 0.625rem 3.5rem; }
   .composer, .terminal-banner { width: calc(100% - 2rem); }
   .msg.user .bubble { max-width: 90%; }
   .file-row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -71,3 +71,5 @@
   .mcp-server > .mcp-col:nth-of-type(3) { display: none; }
   .mcp-what { grid-area: what; }
 }
+.mcp-manage { font-size: 0.75rem; font-weight: 700; color: var(--muted); text-decoration: none; padding: 0.1875rem 0.5rem; }
+.mcp-manage:hover { color: var(--text); text-decoration: underline; }

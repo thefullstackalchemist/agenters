@@ -19,10 +19,22 @@ export function useChatModel(api: Api, agent: string, sessionId: string, running
     }
   });
   useEffect(() => {
-    if (!modelCache.has(agent)) modelCache.set(agent, api.models(agent).catch(() => []));
     let live = true;
-    void modelCache.get(agent)!.then((m) => live && setModels(m));
-    return () => void (live = false);
+    let timer: number | undefined;
+    // A failed or empty answer isn't kept: try again a few times (the daemon may still be starting).
+    const load = (tries: number) => {
+      if (!modelCache.has(agent)) modelCache.set(agent, api.models(agent).catch(() => []));
+      void modelCache.get(agent)!.then((m) => {
+        if (!live) return;
+        setModels(m);
+        if (!m.length) {
+          modelCache.delete(agent);
+          if (tries < 3) timer = window.setTimeout(() => load(tries + 1), 2000 * (tries + 1));
+        }
+      });
+    };
+    load(0);
+    return () => void ((live = false), window.clearTimeout(timer));
   }, [api, agent]);
   useEffect(() => {
     if (running?.model) setChoice({ model: running.model, effort: running.effort });

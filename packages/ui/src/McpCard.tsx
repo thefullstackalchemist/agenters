@@ -145,12 +145,18 @@ function ServerRow({ s, scopeLabel, toggle, busy, onToggle, onRemove }: { s: Mcp
   return (
     <li className={`mcp-server ${s.enabled ? "" : "off"}`}>
       <span className="mcp-name">{s.name}</span>
-      <span className="mcp-col">{s.enabled ? scopeLabel : `${scopeLabel} · off`}</span>
+      <span className="mcp-col" title={s.status}>{s.readOnly ? `${scopeLabel}${s.status && !s.enabled ? ` · ${s.status}` : ""}` : s.enabled ? scopeLabel : `${scopeLabel} · off`}</span>
       <span className="mcp-col">{s.transport === "stdio" ? "Command" : TRANSPORT_LABEL[s.transport]}</span>
       <span className="mcp-what" title={[what, ...(s.envKeys.length || s.headerKeys.length ? [`Keys: ${[...s.envKeys, ...s.headerKeys].join(", ")}`] : [])].join("\n")}>
         {what}
       </span>
       <div className="mcp-actions">
+        {s.readOnly ? (
+          <a className="mcp-manage" href="https://claude.ai/settings/connectors" target="_blank" rel="noopener noreferrer" title="Connectors are managed in your claude.ai account">
+            Manage
+          </a>
+        ) : (
+          <>
         {toggle && (
           <button className="ghost small" disabled={busy} onClick={onToggle} title="Turns this name on or off in every project">
             {s.enabled ? "Turn off" : "Turn on"}
@@ -159,13 +165,15 @@ function ServerRow({ s, scopeLabel, toggle, busy, onToggle, onRemove }: { s: Mcp
         <button className="ghost small danger" disabled={busy} onClick={onRemove}>
           Remove
         </button>
+          </>
+        )}
       </div>
     </li>
   );
 }
 
 function AddServer({ a, project, busy, onCancel, onAdd }: { a: AgentMcp; project: string; busy: boolean; onCancel: () => void; onAdd: (spec: McpServerSpec, scope: string) => void }) {
-  const scopes = a.scopes.filter((s) => !s.perProject || project);
+  const scopes = a.scopes.filter((s) => !s.readOnly && (!s.perProject || project));
   const [name, setName] = useState("");
   const [scope, setScope] = useState(scopes[0]?.id ?? "");
   const [transport, setTransport] = useState<McpTransport>("stdio");

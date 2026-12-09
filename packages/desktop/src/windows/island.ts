@@ -6,7 +6,7 @@
 import { BrowserWindow, ipcMain, screen } from "electron";
 import path from "node:path";
 import { platform } from "@agenters/core";
-import type { DesktopState, IslandToast } from "@agenters/shared";
+import type { ApprovalScope, DesktopState, IslandToast } from "@agenters/shared";
 
 const WIN_W = 560;
 const WIN_H = 330;
@@ -18,10 +18,10 @@ export class IslandWindow {
 
   constructor(
     private files: { uiDir: string; preload: string },
-    private handlers: { decide: (id: string, d: "allow" | "deny") => void; open: (sessionId?: string) => void },
+    private handlers: { decide: (id: string, d: "allow" | "deny", scope?: ApprovalScope) => void; open: (sessionId?: string) => void },
   ) {
     ipcMain.on("island:interactive", (_e, on: boolean) => this.win?.setIgnoreMouseEvents(!on, { forward: true }));
-    ipcMain.on("island:decide", (_e, id: string, d: "allow" | "deny") => this.handlers.decide(id, d));
+    ipcMain.on("island:decide", (_e, id: string, d: "allow" | "deny", scope?: ApprovalScope) => this.handlers.decide(id, d, scope));
     ipcMain.on("island:open", (_e, sessionId?: string) => this.handlers.open(sessionId));
     for (const ev of ["display-metrics-changed", "display-added", "display-removed"] as const) screen.on(ev as "display-added", () => this.place());
   }
