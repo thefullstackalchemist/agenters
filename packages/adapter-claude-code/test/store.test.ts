@@ -52,4 +52,24 @@ describe("Store", () => {
     const hits = store.search("needleInHaystack");
     expect(hits.map((h) => h.session.id)).toEqual(["claude-code:s1/agent:ag1"]);
   });
+
+  it("never names a chat after a slash command, live or imported, and cleans old names once", () => {
+    const store = new Store(":memory:");
+    store.ingest(a.normalize({ ...base, hook_event_name: "UserPromptSubmit", prompt: "/clear" }, at(0)));
+    store.ingest(a.normalize({ ...base, hook_event_name: "UserPromptSubmit", prompt: "Fix the build" }, at(1)));
+    expect(store.getSession("claude-code:s1")!.name).toBe("Fix the build");
+
+    // Rows saved before this fix: an empty /clear import, one with a live event, one from hooks.
+    const markup = "<command-name>/clear</command-name> <command-message>clear</command-message>";
+    store.upsertHistorySession({ id: "claude-code:old", agent: "claude-code", externalId: "old", title: markup, startedAt: at(2), lastSeen: at(2) });
+    store.upsertHistorySession({ id: "claude-code:kept", agent: "claude-code", externalId: "kept", title: markup, startedAt: at(2), lastSeen: at(2) });
+    store.ingest(a.normalize({ ...base, session_id: "kept", hook_event_name: "Stop" }, at(3)));
+    store.db.prepare("UPDATE sessions SET name = ? WHERE id = 'claude-code:s1'").run(markup);
+    store.db.pragma("user_version = 4");
+    (store as unknown as { migrate(): void }).migrate();
+    expect(store.getSession("claude-code:old")).toBeUndefined();
+    expect(store.isDeleted("claude-code:old")).toBe(false);
+    expect(store.getSession("claude-code:kept")!.name).toBeNull();
+    expect(store.getSession("claude-code:s1")!.name).toBeNull();
+  });
 });

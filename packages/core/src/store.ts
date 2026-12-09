@@ -125,6 +125,21 @@ export class Store {
         CREATE INDEX IF NOT EXISTS checkpoints_session ON checkpoints(session_id, at);`);
       this.db.pragma("user_version = 4");
     }
+    if (v < 5) {
+      // Chats imported with a slash-command record as their name (`<command-name>/clear…`). Imported ones are
+      // dropped (not marked deleted): history sync brings back those with real content under a proper name, and
+      // leaves out the empty ones `/clear` starts. Others just lose the bad name.
+      const bad = `(name LIKE '<command-%' OR name LIKE '<local-command%')`;
+      this.db.exec(`
+        DELETE FROM access WHERE session_id IN (SELECT id FROM sessions WHERE origin = 'history' AND ${bad});
+        DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM sessions WHERE origin = 'history' AND ${bad});
+        DELETE FROM sessions WHERE origin = 'history' AND ${bad}
+          AND id NOT IN (SELECT session_id FROM events) AND id NOT IN (SELECT parent_session_id FROM sessions WHERE parent_session_id IS NOT NULL)
+          AND id NOT IN (SELECT forked_from FROM sessions WHERE forked_from IS NOT NULL);
+        UPDATE sessions SET name = NULL WHERE ${bad};
+      `);
+      this.db.pragma("user_version = 5");
+    }
   }
 
   /** Record the start of a turn. Keeps the chat's first checkpoint and its latest CHECKPOINTS_KEPT. */

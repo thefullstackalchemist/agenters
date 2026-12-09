@@ -11,7 +11,7 @@ import path from "node:path";
 import type { ChatBlock, ChatMessage, HistorySession } from "@agenters/core";
 import { toStoredPath } from "@agenters/core";
 import { claudeConfigDir } from "./paths.js";
-import { AGENT_ID } from "./normalize.js";
+import { AGENT_ID, isCommandRecord } from "./normalize.js";
 
 export function projectsDir(): string {
   return path.join(claudeConfigDir(), "projects");
@@ -54,6 +54,7 @@ function parseLines(text: string): Record<string, unknown>[] {
   return out;
 }
 
+
 /** Summarise one transcript from its first and last chunks (fast for multi-MB files). */
 function summarize(file: string, st: fs.Stats): HistorySession | undefined {
   const HEAD = 64 * 1024;
@@ -67,7 +68,12 @@ function summarize(file: string, st: fs.Stats): HistorySession | undefined {
   if (!firstMsg && !all.some((o) => o.type === "user")) return undefined; // empty / metadata-only file
   const lastTs = [...tail].reverse().find((o) => typeof o.timestamp === "string")?.timestamp as string | undefined;
   const title = [...all].reverse().find((o) => o.type === "ai-title" && typeof o.aiTitle === "string")?.aiTitle as string | undefined;
-  const firstPrompt = head.find((o) => o.type === "user" && !o.isMeta && typeof (o.message as { content?: unknown })?.content === "string");
+  const firstPrompt = head.find((o) => {
+    const c = (o.message as { content?: unknown } | undefined)?.content;
+    return o.type === "user" && !o.isMeta && typeof c === "string" && !isCommandRecord(c);
+  });
+  // Nothing said and nothing answered (e.g. just `/clear`): not a chat.
+  if (!title && !firstPrompt && !all.some((o) => o.type === "assistant")) return undefined;
   const cwd = (all.find((o) => typeof o.cwd === "string")?.cwd as string | undefined) ?? undefined;
   const branch = ([...tail].reverse().find((o) => typeof o.gitBranch === "string")?.gitBranch as string | undefined) ?? undefined;
   const promptText = (firstPrompt?.message as { content?: string } | undefined)?.content;
