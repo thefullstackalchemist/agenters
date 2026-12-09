@@ -311,6 +311,11 @@ export class Store {
         if (ev.parentSessionId || (ev.type !== "session.start" && ev.type !== "prompt")) return undefined;
         this.db.prepare("DELETE FROM deleted_sessions WHERE id = ?").run(root);
       }
+      // An end for a session never seen and with no transcript: nothing happened in it (e.g. `claude mcp list` or
+      // `claude doctor`, which still fire Claude's SessionEnd hook). Not a chat. (A real chat's end can arrive
+      // before its other events, but its transcript is there.)
+      const path = ev.session.transcriptPath;
+      if (ev.type === "session.end" && !ev.parentSessionId && !this.getSession(ev.sessionId) && !(path && fs.existsSync(path))) return undefined;
       if (ev.parentSessionId) {
         this.upsertSession(ev.parentSessionId, { agent: ev.agent, externalId: ev.externalSessionId, kind: "session", ts: ev.ts, cwd: ev.cwd });
       }

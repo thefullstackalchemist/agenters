@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { Store, REDACTED } from "@agenters/core";
 import { claudeHooks as a } from "../src/index.js";
@@ -34,8 +37,11 @@ describe("Store", () => {
 
   it("late async events don't revive an ended session", () => {
     const store = new Store(":memory:");
-    store.ingest(a.normalize({ ...base, hook_event_name: "SessionEnd", reason: "other" }, at(5)));
-    store.ingest(a.normalize({ ...base, hook_event_name: "Stop" }, at(4)));
+    // The end arrives first; its transcript is on disk, so it's a real chat.
+    const transcript = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "agenters-t-")), "s1.jsonl");
+    fs.writeFileSync(transcript, "{}\n");
+    store.ingest(a.normalize({ ...base, transcript_path: transcript, hook_event_name: "SessionEnd", reason: "other" }, at(5)));
+    store.ingest(a.normalize({ ...base, transcript_path: transcript, hook_event_name: "Stop" }, at(4)));
     expect(store.getSession("claude-code:s1")).toMatchObject({ status: "ended", last_seen: at(5) });
   });
 
@@ -71,5 +77,14 @@ describe("Store", () => {
     expect(store.isDeleted("claude-code:old")).toBe(false);
     expect(store.getSession("claude-code:kept")!.name).toBeNull();
     expect(store.getSession("claude-code:s1")!.name).toBeNull();
+  });
+
+  it("doesn't make a chat from a lone session end (claude mcp list, claude doctor)", () => {
+    const store = new Store(":memory:");
+    expect(store.ingest(a.normalize({ ...base, session_id: "cli", hook_event_name: "SessionEnd", reason: "other" }, at(0)))).toBeUndefined();
+    expect(store.getSession("claude-code:cli")).toBeUndefined();
+    store.ingest(a.normalize({ ...base, session_id: "real", hook_event_name: "SessionStart", source: "startup" }, at(1)));
+    store.ingest(a.normalize({ ...base, session_id: "real", hook_event_name: "SessionEnd", reason: "exit" }, at(2)));
+    expect(store.getSession("claude-code:real")!.status).toBe("ended");
   });
 });
