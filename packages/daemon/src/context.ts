@@ -2,6 +2,7 @@ import type { AgentAdapter, AgentersConfig, SecretStore, SessionActivity, Sessio
 import type { Approvals } from "./approvals.js";
 import type { ChatManager } from "./chats.js";
 import type { Checkpoints } from "./checkpoints.js";
+import type { BangRuns } from "./services/bang.js";
 import type { LiveTracker } from "./services/live.js";
 import type { UsageService } from "./services/usage.js";
 import type { ConnectionsService } from "./githost/service.js";
@@ -31,6 +32,7 @@ export interface DaemonContext {
   approvals: Approvals;
   chats: ChatManager;
   checkpoints: Checkpoints;
+  bang: BangRuns;
   live: LiveTracker;
   usage: UsageService;
   /** OS keychain (macOS) or a private file: API keys and scout credentials. */

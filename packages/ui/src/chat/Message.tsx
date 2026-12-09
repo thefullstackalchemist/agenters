@@ -60,9 +60,11 @@ function SpecialMessage({ s, ts }: { s: Special; ts?: string }) {
   if (s.kind === "notice")
     return (
       <div className="msg notice" role="note">
-        <span className="notice-label">{s.label}</span>
-        {s.summary && <span>{s.summary}</span>}
-        {ts && <time className="msg-time">{clock(ts)}</time>}
+        <span className="notice-pill">
+          <span className="notice-label">{s.label}</span>
+          {s.summary && <span> · {s.summary}</span>}
+          {ts && <time> · {clock(ts)}</time>}
+        </span>
         {s.detail && (
           <details>
             <summary>Details</summary>

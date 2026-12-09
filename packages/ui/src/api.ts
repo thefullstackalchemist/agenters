@@ -134,6 +134,17 @@ export interface ChatTodo {
 }
 
 /** A model a chat can use, and its reasoning efforts. */
+/** A "!" command run in a chat's folder. */
+export interface BangRun {
+  id: string;
+  sessionId: string;
+  command: string;
+  startedAt: string;
+  log: string;
+  result?: { stdout: string; stderr: string; code: number | null; timedOut: boolean; stopped?: boolean };
+  endedAt?: string;
+}
+
 export interface ChatModel {
   id: string;
   label: string;
@@ -266,9 +277,20 @@ export class Api {
   chat(body: { sessionId?: string; cwd?: string; agent?: string; text: string; images?: { mediaType: string; data: string }[]; mode?: string; model?: string; effort?: string }) {
     return this.req<{ runKey: string; sessionId?: string }>("/api/chat", { method: "POST", body: JSON.stringify(body) });
   }
-  /** Run a command in the chat's folder ("!" in the composer). */
+  /** Start a command in the chat's folder ("!" in the composer). Its output arrives as "bang" events. */
   runCommand(id: string, command: string) {
-    return this.req<{ stdout: string; stderr: string; code: number | null; timedOut: boolean }>(`/api/sessions/${encodeURIComponent(id)}/run`, { method: "POST", body: JSON.stringify({ command }) });
+    return this.req<{ run: BangRun }>(`/api/sessions/${encodeURIComponent(id)}/run`, { method: "POST", body: JSON.stringify({ command }) }).then((r) => r.run);
+  }
+  /** The chat's "!" commands: running, or finished and not yet sent on. */
+  runs(id: string) {
+    return this.req<{ runs: BangRun[] }>(`/api/sessions/${encodeURIComponent(id)}/runs`).then((r) => r.runs);
+  }
+  stopRun(id: string, runId: string) {
+    return this.req<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" });
+  }
+  /** The chat took this finished run's output. */
+  forgetRun(id: string, runId: string) {
+    return this.req<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });
   }
   /** Files in the chat's folder matching `q` (for "@" mentions). */
   files(id: string, q: string) {

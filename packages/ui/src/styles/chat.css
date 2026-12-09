@@ -317,6 +317,7 @@
 
 /* Notes from the agent's harness (a background task finished, the conversation was compacted): not the user's words. */
 .msg.notice { display: flex; gap: 0.5rem; align-items: baseline; justify-content: center; flex-wrap: wrap; color: var(--muted); font-size: 0.8125rem; margin: 0.5rem auto; }
+.msg.notice .notice-pill { background: var(--surface-2); border-radius: 999px; padding: 0.25rem 0.75rem; text-align: center; }
 .msg.notice .notice-label { font-weight: 600; }
 .msg.notice details { flex-basis: 100%; text-align: left; }
 .msg.notice details pre { white-space: pre-wrap; font-size: 0.75rem; max-height: 20rem; overflow: auto; }
@@ -364,3 +365,8 @@
 .rail-mode.mode-plan .shells-btn { color: var(--green); border-color: var(--green); }
 .rail-mode.mode-full-access .shells-btn, .rail-mode.mode-bypassPermissions .shells-btn { color: var(--red); border-color: var(--red); }
 .rail-list .rail-more { display: block; font-size: 0.75rem; font-weight: 700; color: var(--muted); padding: 0.25rem 0.5rem; }
+
+/* A "!" command still running (chat/RunningCommand.tsx). */
+.term.running { border-color: var(--agent-color, var(--accent)); }
+.term-status { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; color: #a9a69c; font-size: 0.75rem; }
+.term-status .ghost { margin-left: auto; color: #e8e6df; border-color: #3a3a36; }

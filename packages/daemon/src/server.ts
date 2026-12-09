@@ -25,6 +25,7 @@ import { setVariantResolver } from "./services/projects.js";
 import { sessionRoutes } from "./routes/sessions.js";
 import { changesRoutes } from "./routes/changes.js";
 import { Checkpoints } from "./checkpoints.js";
+import { BangRuns } from "./services/bang.js";
 import { shellRoutes } from "./routes/shells.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { ScoutManager } from "./scouts/manager.js";
@@ -129,6 +130,7 @@ export function createDaemon(opts: DaemonOptions) {
     approvals,
     chats,
     checkpoints,
+    bang: new BangRuns(broadcast),
     live,
     usage,
     secrets,

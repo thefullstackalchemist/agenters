@@ -1,7 +1,8 @@
 import { ShellsButton } from "./Shells";
 import { ModeButton, ModelButton } from "./RailButtons";
+import { RunningCommand } from "./RunningCommand";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ApiError, type Api, type Approval, type ChatMessage, type ChatTodo, type ChatUsage, type QueuedMessage, type Session } from "../api";
+import { ApiError, type Api, type Approval, type BangRun, type ChatMessage, type ChatTodo, type ChatUsage, type QueuedMessage, type Session } from "../api";
 import { ContextMeter, TodoPanel, shellBlockText, splitShellContext, todosFromTranscript, useChatModel } from "./ChatExtras";
 import { useAgents } from "../agents";
 import { Markdown } from "../markdown";
@@ -51,6 +52,23 @@ export function ChatView({ api, session, onSessionChange }: Props) {
   const [liveTodos, setLiveTodos] = useState<ChatTodo[] | undefined>(session.chat?.todos?.length ? session.chat.todos : undefined);
   // Command outputs from "!" waiting to go to the agent with the next message (as in Claude Code's bash mode).
   const [shellContext, setShellContext] = useState<string[]>([]);
+  // "!" commands running (or finished, until their output is taken into the conversation and the next message).
+  const [runs, setRuns] = useState<BangRun[]>([]);
+  const taken = useRef(new Set<string>());
+  useEffect(() => {
+    api.runs(session.id).then(setRuns, () => {});
+  }, [api, session.id]);
+  useEffect(() => {
+    for (const r of runs) {
+      if (!r.result || taken.current.has(r.id)) continue;
+      taken.current.add(r.id);
+      const block = shellBlockText(r.command, r.result);
+      addLocal(block);
+      setShellContext((c) => [...c, block]);
+      setRuns((l) => l.filter((x) => x.id !== r.id));
+      void api.forgetRun(session.id, r.id).catch(() => {});
+    }
+  }, [runs, api, session.id]);
   const changeMode = (id: string) => {
     setMode(id);
     api.setChatMode(session.id, id).catch((e: Error) => setError(e.message));
@@ -112,6 +130,11 @@ export function ChatView({ api, session, onSessionChange }: Props) {
         } else if (ev.type === "todos") setLiveTodos(ev.todos as ChatTodo[]);
         else if (ev.type === "stderr") setStderr((s) => (s + String(ev.text ?? "")).slice(-2000));
       }
+      if (type === "bang" && d.sessionId === session.id) {
+        const b = data as { run?: BangRun; id?: string; output?: string };
+        if (b.run) setRuns((l) => [...l.filter((x) => x.id !== b.run!.id), b.run!]);
+        else if (b.id && b.output) setRuns((l) => l.map((x) => (x.id === b.id ? { ...x, log: (x.log + b.output).slice(-64_000) } : x)));
+      }
       if (type === "approval.pending" && d.sessionId === session.id) setApprovals((a) => [...a.filter((x) => x.id !== d.id), d]);
       if ((type === "approval.resolved" || type === "approval.expired") && d.sessionId === session.id) setApprovals((a) => a.filter((x) => x.id !== d.id));
     });
@@ -138,7 +161,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
 
   useEffect(() => {
     if (stick.current) bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, streamText, approvals.length]);
+  }, [messages.length, streamText, approvals.length, runs]);
 
   // A new question or approval needs the user: bring it into view even if they had scrolled up.
   useEffect(() => {
@@ -153,12 +176,10 @@ export function ChatView({ api, session, onSessionChange }: Props) {
 
   /** "!command": run it in the chat's folder now; its output goes to the agent with the next message. */
   async function runBang(command: string) {
-    addLocal(shellBlockText(command));
     try {
-      const r = await api.runCommand(session.id, command);
-      const block = shellBlockText(command, r);
-      addLocal(block.replace(/^<bash-input>[\s\S]*?<\/bash-input>\n/, ""));
-      setShellContext((c) => [...c, block]);
+      const run = await api.runCommand(session.id, command);
+      setRuns((l) => (l.some((x) => x.id === run.id) ? l : [...l, run]));
+      stick.current = true;
     } catch (e) {
       setError((e as Error).message);
     }
@@ -255,6 +276,9 @@ export function ChatView({ api, session, onSessionChange }: Props) {
             <span className="caret" />
           </div>
         )}
+        {runs.filter((r) => !r.result).map((r) => (
+          <RunningCommand key={r.id} run={r} onStop={() => void api.stopRun(session.id, r.id).catch((e: Error) => setError(e.message))} />
+        ))}
         {busy && !streamText && <Working brand={brand} waiting={approvals.length > 0} />}
         <div ref={asksRef} className="chat-asks">
           {approvals.map((a) => (

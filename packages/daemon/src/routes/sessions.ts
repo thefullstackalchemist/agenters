@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { isActive, listProjectFiles, matchFiles, platform, type ContextFile, type SessionRow } from "@agenters/core";
+import { isActive, listProjectFiles, matchFiles, type ContextFile, type SessionRow } from "@agenters/core";
 import type { DaemonContext } from "../context.js";
 import { HttpError, jsonBody } from "../http.js";
 import type { Router } from "../router.js";
@@ -53,8 +53,22 @@ export function sessionRoutes(r: Router, ctx: DaemonContext) {
     const { command } = await jsonBody<{ command?: unknown }>(req);
     if (typeof command !== "string" || !command.trim() || command.length > 10_000) throw new HttpError(400, "command required");
     if (!s.cwd || !fs.existsSync(s.cwd)) throw new HttpError(400, "this chat's folder doesn't exist");
-    return platform.runShellCommand(command, s.cwd);
+    try {
+      return { run: ctx.bang.start(s.id, command.trim(), s.cwd) };
+    } catch (e) {
+      throw new HttpError(409, (e as Error).message);
+    }
   });
+
+  /** The chat's "!" commands: running, or finished with output the chat hasn't taken yet. */
+  r.get("/api/sessions/:id/runs", ({ params }) => ({ runs: ctx.bang.list(sessionOr404(params.id!).id) }));
+
+  r.post("/api/sessions/:id/runs/:rid/stop", ({ params }) => {
+    if (!ctx.bang.stop(sessionOr404(params.id!).id, params.rid!)) throw new HttpError(404, "that command isn't running");
+    return { ok: true };
+  });
+
+  r.delete("/api/sessions/:id/runs/:rid", ({ params }) => ({ ok: ctx.bang.forget(sessionOr404(params.id!).id, params.rid!) }));
 
   /** Files in the chat's folder matching what was typed after "@" in the composer. */
   r.get("/api/sessions/:id/files", ({ params, url }) => {
