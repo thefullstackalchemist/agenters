@@ -52,12 +52,16 @@ export function ProjectGroups({
 }) {
   const perAgent = new Map(projects.map((p) => [p.project_dir, p.agents]));
   const [folded, setFolded] = useState(loadFolded);
-  /** Projects whose idle chats you've revealed (they hide again when nothing there is active). */
-  const [showIdle, setShowIdle] = useState<Set<string>>(() => new Set());
-  const toggleIdle = (dir: string) =>
+  /**
+   * Projects whose idle chats you've revealed, with which chats were active then. Starting another chat (or one
+   * stopping) changes that, and the idle ones fold away again.
+   */
+  const [showIdle, setShowIdle] = useState<Map<string, string>>(() => new Map());
+  const toggleIdle = (dir: string, activeKey: string) =>
     setShowIdle((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(dir)) next.add(dir);
+      const next = new Map(prev);
+      if (next.get(dir) === activeKey) next.delete(dir);
+      else next.set(dir, activeKey);
       return next;
     });
   const list = useRef<HTMLUListElement>(null);
@@ -96,7 +100,8 @@ export function ProjectGroups({
         const awake = (c: Session) => active(c) || c.id === selectedId;
         const idle = chats.filter((c) => !awake(c)).length;
         const canFold = idle > 0 && chats.some(active);
-        const idleShown = !canFold || showIdle.has(dir);
+        const activeKey = chats.filter(active).map((c) => c.id).sort().join(" ");
+        const idleShown = !canFold || showIdle.get(dir) === activeKey;
         const visible = idleShown ? chats : chats.filter(awake);
         return (
           <li key={dir} className={`project-group ${open ? "open" : ""} ${!open && chats.some((c) => finished.has(c.id)) ? "has-finished" : ""}`} data-project={dir} style={{ "--pill-h": String(hueOf(dir)) } as CSSProperties}>
@@ -122,7 +127,7 @@ export function ProjectGroups({
               })}
             </div>
             {open && canFold && (
-              <button className="group-idle" aria-expanded={idleShown} title={idleShown ? "Hide the idle chats" : "Show the idle chats too"} onClick={() => toggleIdle(dir)}>
+              <button className="group-idle" aria-expanded={idleShown} title={idleShown ? "Hide the idle chats" : "Show the idle chats too"} onClick={() => toggleIdle(dir, activeKey)}>
                 <span className="group-idle-icon" aria-hidden="true">{idleShown ? "−" : "+"}</span>
                 <span>{idleShown ? `Hide ${idle} idle` : `${idle} idle`}</span>
               </button>
