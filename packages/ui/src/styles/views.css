@@ -71,3 +71,5 @@
   .mcp-server > .mcp-col:nth-of-type(3) { display: none; }
   .mcp-what { grid-area: what; }
 }
+.mcp-manage { font-size: 0.75rem; font-weight: 700; color: var(--muted); text-decoration: none; padding: 0.1875rem 0.5rem; }
+.mcp-manage:hover { color: var(--text); text-decoration: underline; }

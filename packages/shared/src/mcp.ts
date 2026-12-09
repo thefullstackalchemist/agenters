@@ -13,6 +13,10 @@ export interface McpServer {
   envKeys: string[];
   headerKeys: string[];
   enabled: boolean;
+  /** Can't be changed from Agenters (e.g. a claude.ai connector, managed in the account). */
+  readOnly?: boolean;
+  /** Last health check, where the agent reports one (e.g. "Connected", "Needs authentication"). */
+  status?: string;
 }
 
 /** A server to add. Values here are written to the agent's config and never read back. */
@@ -32,6 +36,8 @@ export interface McpScope {
   description: string;
   /** Configured per project folder (pick one to see or add these). */
   perProject: boolean;
+  /** Listed only: servers here are managed somewhere else (nothing can be added to it). */
+  readOnly?: boolean;
 }
 
 /** One agent's MCP setup, as the Settings page shows it. */
