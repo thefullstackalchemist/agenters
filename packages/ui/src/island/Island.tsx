@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { ACTIVITY_LABEL, stopwatch, type DesktopState, type IslandToast, type PendingApprovalView } from "@agenters/shared";
+import { ACTIVITY_LABEL, stopwatch, type DesktopState, type ApprovalScope, type IslandToast, type PendingApprovalView } from "@agenters/shared";
 import { AgentGlyph } from "../components/AgentGlyph";
 import { EMPTY_STATE } from "../desktop-bridge";
 import { attentionKeys, leadBrand, trackWorking } from "./logic";
@@ -77,7 +77,7 @@ export function Island() {
 
   const content =
     state.approvals.length && visible ? (
-      <Approval a={state.approvals[0]!} more={state.approvals.length - 1} onDecide={(d) => (bridge.decide(state.approvals[0]!.id, d), dismiss(state.approvals.length - 1))} onOpen={() => (bridge.open(state.approvals[0]!.sessionId), dismiss())} />
+      <Approval a={state.approvals[0]!} more={state.approvals.length - 1} onDecide={(d, scope) => (bridge.decide(state.approvals[0]!.id, d, scope), dismiss(state.approvals.length - 1))} onOpen={() => (bridge.open(state.approvals[0]!.sessionId), dismiss())} />
     ) : hovering ? (
       <List state={state} onOpen={(id) => (bridge.open(id), dismiss())} />
     ) : null;
@@ -122,7 +122,7 @@ export function Island() {
   );
 }
 
-function Approval({ a, more, onDecide, onOpen }: { a: PendingApprovalView; more: number; onDecide: (d: "allow" | "deny") => void; onOpen: () => void }) {
+function Approval({ a, more, onDecide, onOpen }: { a: PendingApprovalView; more: number; onDecide: (d: "allow" | "deny", scope?: ApprovalScope) => void; onOpen: () => void }) {
   return (
     <div className="approval">
       <div className="head">
@@ -151,6 +151,18 @@ function Approval({ a, more, onDecide, onOpen }: { a: PendingApprovalView; more:
           </button>
           <button className="open" onClick={onOpen}>
             Open
+          </button>
+        </div>
+      )}
+      {!a.asks && a.canRemember && (
+        <div className="actions remember">
+          {a.tool && (
+            <button onClick={() => onDecide("allow", "tool")} title={`Allow ${a.tool} without asking for the rest of this chat`}>
+              Always allow {a.tool}
+            </button>
+          )}
+          <button onClick={() => onDecide("allow", "all")} title="Allow every tool without asking for the rest of this chat">
+            Allow everything
           </button>
         </div>
       )}

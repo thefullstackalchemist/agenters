@@ -27,7 +27,7 @@
 @media (max-width: 47.5rem) {
   .detail-head.compact { padding: 0.75rem 1rem 0; }
   .tab-body { padding: 0.875rem 1rem 2.5rem; }
-  .chat-scroll { padding: 0.875rem 1rem 0.625rem; }
+  .chat-scroll { padding: 0.875rem 1rem 0.625rem 3.5rem; }
   .composer, .terminal-banner { width: calc(100% - 2rem); }
   .msg.user .bubble { max-width: 90%; }
   .file-row { grid-template-columns: minmax(0, 1fr) auto; }

@@ -1,6 +1,7 @@
 /* Chat: messages, tool calls and steps, working indicator, approvals, composer, slash menu, terminal blocks. */
 .chat { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.chat-scroll { flex: 1; overflow: auto; padding: 1.25rem 1.75rem 0.75rem; }
+/* Left padding keeps text clear of the floating rail buttons (/, shells, model, mode). */
+.chat-scroll { flex: 1; overflow: auto; padding: 1.25rem 1.75rem 0.75rem 3.75rem; }
 .chat-scroll > * { max-width: 53.75rem; margin-left: auto; margin-right: auto; }
 .msg { margin: 0 auto 0.875rem; }
 .msg.user { display: flex; flex-direction: column; align-items: flex-end; }
