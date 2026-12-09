@@ -94,6 +94,8 @@ export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m|\[[0-9;]*m(?=\
 
 export function parseSpecial(text: string): Special | "hide" | null {
   const t = text.trim();
+  const interrupted = /^\[Request interrupted by user( for tool use)?\]$/.exec(t);
+  if (interrupted) return { kind: "notice", label: "You interrupted", summary: interrupted[1] ? "while a tool was running" : undefined };
   if (t.startsWith(COMPACT_SUMMARY)) return { kind: "notice", label: "Conversation compacted", summary: "Earlier messages were summarized to free up context.", detail: t };
   if (!t.startsWith("<")) return null;
   if (t.startsWith("<task-notification>")) {

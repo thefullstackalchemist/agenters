@@ -121,9 +121,9 @@ export function TodoPanel({ todos }: { todos: ChatTodo[] }) {
 }
 
 /** A command run with "!", in Claude Code's own transcript format (so it renders as a shell card and the agent reads it the same way). */
-export function shellBlockText(command: string, r?: { stdout: string; stderr: string; code: number | null; timedOut: boolean }) {
+export function shellBlockText(command: string, r?: { stdout: string; stderr: string; code: number | null; timedOut: boolean; stopped?: boolean }) {
   if (!r) return `<bash-input>${command}</bash-input>`;
-  const err = r.stderr + (r.timedOut ? "\n(stopped after 2 minutes)" : r.code ? `\n(exit code ${r.code})` : "");
+  const err = r.stderr + (r.stopped ? "\n(stopped by the user)" : r.timedOut ? "\n(stopped after an hour)" : r.code ? `\n(exit code ${r.code})` : "");
   return `<bash-input>${command}</bash-input>\n<bash-stdout>${r.stdout.trimEnd()}</bash-stdout><bash-stderr>${err.trim()}</bash-stderr>`;
 }
 

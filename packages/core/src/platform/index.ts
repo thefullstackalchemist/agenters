@@ -269,15 +269,35 @@ export function listeningPorts(pids: number[]): Map<number, number[]> {
  * Run a command line in the user's shell (as typed after "!" in the composer): $SHELL -c on macOS/Linux,
  * cmd /c on Windows. Output is capped; the process is killed after `timeoutMs`.
  */
-export function runShellCommand(command: string, cwd: string, timeoutMs = 120_000, maxBytes = 64_000): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean }> {
+export interface ShellRunOptions {
+  timeoutMs?: number;
+  /** Each stream keeps its last this-many characters (the end of a long log is what matters). */
+  maxBytes?: number;
+  /** Output as it arrives. */
+  onOutput?: (stream: "stdout" | "stderr", text: string) => void;
+  /** The shell's pid, once started (to stop it and what it started). */
+  onStart?: (pid: number | undefined) => void;
+}
+
+export function runShellCommand(command: string, cwd: string, opts: ShellRunOptions = {}): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean }> {
+  const { timeoutMs = 120_000, maxBytes = 64_000, onOutput, onStart } = opts;
   return new Promise((resolve) => {
     const [bin, args] = isWindows() ? ["cmd.exe", ["/d", "/s", "/c", command]] : [process.env.SHELL || "/bin/sh", ["-c", command]];
     const child = spawn(bin, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+    onStart?.(child.pid);
     let stdout = "";
     let stderr = "";
-    const cap = (s: string, add: string) => (s.length >= maxBytes ? s : (s + add).slice(0, maxBytes));
-    child.stdout.on("data", (d: Buffer) => (stdout = cap(stdout, d.toString("utf8"))));
-    child.stderr.on("data", (d: Buffer) => (stderr = cap(stderr, d.toString("utf8"))));
+    const cap = (s: string, add: string) => (s + add).slice(-maxBytes);
+    child.stdout.on("data", (d: Buffer) => {
+      const t = d.toString("utf8");
+      stdout = cap(stdout, t);
+      onOutput?.("stdout", t);
+    });
+    child.stderr.on("data", (d: Buffer) => {
+      const t = d.toString("utf8");
+      stderr = cap(stderr, t);
+      onOutput?.("stderr", t);
+    });
     let timedOut = false;
     const t = setTimeout(() => ((timedOut = true), child.kill()), timeoutMs);
     child.on("error", (e) => (clearTimeout(t), resolve({ stdout, stderr: stderr + e.message, code: null, timedOut })));

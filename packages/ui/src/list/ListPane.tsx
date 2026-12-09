@@ -14,6 +14,7 @@ export function ListPane({
   api,
   route,
   sessions,
+  finished,
   projects,
   agentsWithChats,
   agent,
@@ -22,6 +23,8 @@ export function ListPane({
   api: Api;
   route: Route;
   sessions: Session[];
+  /** Chats that finished a turn you haven't looked at. */
+  finished: Set<string>;
   projects: Project[];
   agentsWithChats: string[];
   agent: string | null;
@@ -44,7 +47,7 @@ export function ListPane({
       </div>
       <PreparingRows variants={preparing} selected={route.name === "variant" ? route.id : undefined} />
       {sessions.length > 0 ? (
-        <ProjectGroups sessions={sessions} selectedId={route.name === "session" ? route.id : undefined} projects={projects} agent={agent} onAgent={onAgent} />
+        <ProjectGroups sessions={sessions} finished={finished} selectedId={route.name === "session" ? route.id : undefined} projects={projects} agent={agent} onAgent={onAgent} />
       ) : (
         preparing.length === 0 && (
           <div className="empty">
