@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ChatMessage } from "../api";
-import { Markdown } from "../markdown";
+import { Markdown, linkify } from "../markdown";
 import { clock } from "../format";
 import { parseSpecial, type Special, type ToolResult } from "./model";
 import { Thinking, ToolCard } from "./Steps";
@@ -113,7 +113,7 @@ function UserText({ text }: { text: string }) {
   const cut = words.length > FOLD_OVER ? words[FOLD_TO - 1]!.index! + words[FOLD_TO - 1]![0].length : undefined;
   return (
     <div className="bubble">
-      {cut === undefined || open ? text : `${text.slice(0, cut)}…`}
+      {linkify(cut === undefined || open ? text : `${text.slice(0, cut)}…`)}
       {cut !== undefined && (
         <button className="fold" onClick={() => setOpen(!open)} aria-expanded={open}>
           {open ? "Show less" : `Show more · ${words.length - FOLD_TO} more words`}

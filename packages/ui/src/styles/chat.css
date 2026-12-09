@@ -370,3 +370,6 @@
 .term.running { border-color: var(--agent-color, var(--accent)); }
 .term-status { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; color: #a9a69c; font-size: 0.75rem; }
 .term-status .ghost { margin-left: auto; color: #e8e6df; border-color: #3a3a36; }
+
+/* Links in your own messages: underlined in the bubble's text colour. */
+.bubble a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }

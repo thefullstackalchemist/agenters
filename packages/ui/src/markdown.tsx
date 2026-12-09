@@ -4,6 +4,28 @@
  */
 import { Fragment, type ReactNode } from "react";
 
+/** A bare web address, without trailing punctuation that ends the sentence. */
+const URL_RE = /https?:\/\/[^\s<>()"'`]+[^\s<>()"'`.,;:!?]/g;
+
+const link = (href: string, label: ReactNode, key: string) => (
+  <a key={key} href={href} target="_blank" rel="noopener noreferrer">
+    {label}
+  </a>
+);
+
+/** Plain text with its web addresses as links (opened in the browser). */
+export function linkify(text: string, key = "l"): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    if (m.index! > last) out.push(text.slice(last, m.index));
+    out.push(link(m[0], m[0], `${key}-${m.index}`));
+    last = m.index! + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
 function inline(text: string, key = 0): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))/g;
@@ -18,17 +40,13 @@ function inline(text: string, key = 0): ReactNode[] {
     else if (m[2]) out.push(<strong key={k}>{tok.slice(2, -2)}</strong>);
     else if (m[3]) out.push(<em key={k}>{tok.slice(1, -1)}</em>);
     else if (m[4]) {
-      const label = tok.slice(1, tok.indexOf("]"));
-      out.push(
-        <a key={k} href={m[5]} target="_blank" rel="noopener noreferrer">
-          {label}
-        </a>,
-      );
+      out.push(link(m[5]!, tok.slice(1, tok.indexOf("]")), k));
     }
     last = m.index + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
-  return out;
+  // Bare addresses in the plain-text parts become links too.
+  return out.flatMap((n, j) => (typeof n === "string" ? linkify(n, `${key}-t${j}`) : [n]));
 }
 
 const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
