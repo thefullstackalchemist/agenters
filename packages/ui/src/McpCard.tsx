@@ -66,7 +66,7 @@ export function McpCard({ api }: { api: Api }) {
   };
 
   return (
-    <section className="card mcp-card">
+    <section className="card mcp-card wide">
       <h2>MCP servers</h2>
       <p className="note">The tools your agents can reach. Changes go through each agent's own settings, as if you ran its <code>mcp</code> command, and apply to chats started after.</p>
       <div className="row">

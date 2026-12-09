@@ -7,6 +7,11 @@
 .top-nav a.top-icon svg { width: 1.125rem; height: 1.125rem; display: block; }
 
 .settings, .scouts, .scout-setup { max-width: 47.5rem; display: grid; gap: 0.875rem; align-content: start; }
+/* Settings fills the window: cards side by side when there's room (gaps filled in order), one column when narrow.
+   Wide cards (MCP servers) take the whole row. */
+.settings { max-width: 82rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); grid-auto-flow: row dense; align-items: start; }
+.settings > h1, .settings > .wide { grid-column: 1 / -1; }
+.settings > .card { min-width: 0; }
 .settings h1, .scouts h1, .scout-setup h1 { font-size: 1.375rem; margin: 0; }
 .scouts h2 { font-size: 0.9375rem; margin: 0.5rem 0 0; }
 .card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 1rem 1.125rem; }

@@ -59,3 +59,15 @@
 @media (hover: none) { .mcp-actions { opacity: 1; } }
 .mcp-add .row .field { flex: 1; min-width: 10rem; }
 .warn-text { color: var(--amber); }
+
+/* Narrow MCP card: name and actions on top, the rest below. */
+.mcp-card { container-type: inline-size; }
+@container (max-width: 40rem) {
+  .mcp-server { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name actions" "meta meta" "what what"; gap: 0.25rem 0.75rem; }
+  .mcp-name { grid-area: name; }
+  .mcp-actions { grid-area: actions; opacity: 1; }
+  .mcp-col { display: inline; font-size: 0.75rem; }
+  .mcp-server > .mcp-col:nth-of-type(2) { grid-area: meta; }
+  .mcp-server > .mcp-col:nth-of-type(3) { display: none; }
+  .mcp-what { grid-area: what; }
+}
