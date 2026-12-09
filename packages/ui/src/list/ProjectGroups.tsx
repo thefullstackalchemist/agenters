@@ -36,12 +36,14 @@ function byProject(sessions: Session[]): { dir: string; chats: Session[] }[] {
  */
 export function ProjectGroups({
   sessions,
+  finished,
   selectedId,
   projects,
   agent,
   onAgent,
 }: {
   sessions: Session[];
+  finished: Set<string>;
   selectedId?: string;
   projects: Project[];
   /** The agent tab you're on (null: every agent). */
@@ -81,7 +83,7 @@ export function ProjectGroups({
         const busy = chats.find((c) => c.activity === "working" || c.activity === "waiting");
         const others = agent ? Object.entries(perAgent.get(dir) ?? {}).filter(([id]) => id !== agent) : [];
         return (
-          <li key={dir} className={`project-group ${open ? "open" : ""}`} data-project={dir} style={{ "--pill-h": String(hueOf(dir)) } as CSSProperties}>
+          <li key={dir} className={`project-group ${open ? "open" : ""} ${!open && chats.some((c) => finished.has(c.id)) ? "has-finished" : ""}`} data-project={dir} style={{ "--pill-h": String(hueOf(dir)) } as CSSProperties}>
             <div className="group-head">
               <button className="group-label" aria-expanded={open} title={dir} onClick={() => setOpen(dir, !open)}>
                 <span className="group-caret" aria-hidden="true" />
@@ -107,7 +109,7 @@ export function ProjectGroups({
               <ul className="group-chats">
                 {chats.map((s) => (
                   <li key={s.id}>
-                    <SessionRow s={s} selected={s.id === selectedId} />
+                    <SessionRow s={s} selected={s.id === selectedId} finished={finished.has(s.id)} />
                   </li>
                 ))}
               </ul>

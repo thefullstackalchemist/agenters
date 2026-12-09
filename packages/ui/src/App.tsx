@@ -1,3 +1,4 @@
+import { useFinished } from "./useFinished";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Api, takeToken } from "./api";
 import { AgentsProvider } from "./agents";
@@ -29,6 +30,7 @@ function Shell({ api }: { api: Api }) {
   const route = useRoute();
   const [agent, setAgent] = useStoredString("agenters.agent"); // the tab: an agent, HUB_TAB, or null for every agent
   const { sessions, projects, agentCounts, error, reload } = useSessions(api, agent === HUB_TAB ? null : agent);
+  const finished = useFinished(sessions, route.name === "session" ? route.id : undefined);
   const { connected, tick } = useLiveUpdates(api, reload);
   const [listWidth, setListWidth] = useListWidth();
   const hooksMissing = useHooksMissing(api);
@@ -50,7 +52,7 @@ function Shell({ api }: { api: Api }) {
         </div>
       )}
       <main className="panes" style={{ "--list-w": `${listWidth}px` } as CSSProperties}>
-        <ListPane api={api} route={route} sessions={sessions} projects={projects} agentsWithChats={agentCounts.map((c) => c.agent)} agent={agent} onAgent={setAgent} />
+        <ListPane api={api} route={route} sessions={sessions} finished={finished} projects={projects} agentsWithChats={agentCounts.map((c) => c.agent)} agent={agent} onAgent={setAgent} />
         <Resizer width={listWidth} onChange={setListWidth} />
         <DetailPane api={api} route={route} tick={tick} projects={projects} onChanged={reload} />
       </main>
