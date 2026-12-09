@@ -1,6 +1,6 @@
 {
   "name": "@agenters/adapter-cursor",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Agenters plug-in for Cursor",
   "license": "MIT",
   "type": "module",
