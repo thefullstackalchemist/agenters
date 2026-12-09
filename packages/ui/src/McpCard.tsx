@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { AgentMcp, McpServer, McpServerSpec, McpTransport } from "@agenters/shared";
 import type { Api, Project } from "./api";
 import { shortPath } from "./format";
+import { useAgents } from "./agents";
+import { AgentGlyph } from "./components/AgentGlyph";
 
 const TRANSPORT_LABEL: Record<McpTransport, string> = { stdio: "Command (stdio)", http: "HTTP", sse: "SSE" };
 
@@ -31,6 +33,7 @@ export function McpCard({ api }: { api: Api }) {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const brand = useAgents().brand;
 
   useEffect(() => {
     api.projects().then(setProjects, () => {});
@@ -85,10 +88,11 @@ export function McpCard({ api }: { api: Api }) {
         <div className="empty">No installed agent has MCP settings Agenters can manage.</div>
       ) : (
         <>
-          <div className="seg" role="tablist" aria-label="Agent">
+          <div className="mcp-agents" role="tablist" aria-label="Agent">
             {agents.map((a) => (
-              <button key={a.agent} role="tab" aria-selected={a.agent === agent} className={a.agent === agent ? "active" : ""} onClick={() => (setAgent(a.agent), setAdding(false))}>
-                {a.displayName} {a.servers.length > 0 && <span className="muted">{a.servers.length}</span>}
+              <button key={a.agent} role="tab" aria-selected={a.agent === agent} aria-label={a.displayName} title={a.displayName} onClick={() => (setAgent(a.agent), setAdding(false))}>
+                <AgentGlyph brand={brand(a.agent)} size={22} />
+                {a.servers.length > 0 && <span className="mcp-count">{a.servers.length}</span>}
               </button>
             ))}
           </div>
@@ -140,20 +144,12 @@ function ServerRow({ s, scopeLabel, toggle, busy, onToggle, onRemove }: { s: Mcp
   const what = s.transport === "stdio" ? [s.command, ...(s.args ?? [])].filter(Boolean).join(" ") : s.url;
   return (
     <li className={`mcp-server ${s.enabled ? "" : "off"}`}>
-      <div className="mcp-main">
-        <strong>{s.name}</strong>
-        <span className="mcp-tag">{scopeLabel}</span>
-        <span className="mcp-tag">{TRANSPORT_LABEL[s.transport]}</span>
-        {!s.enabled && <span className="mcp-tag">Off</span>}
-        <code className="mcp-what" title={what}>
-          {what}
-        </code>
-        {(s.envKeys.length > 0 || s.headerKeys.length > 0) && (
-          <span className="mcp-keys" title="Names only: values stay in the agent's config">
-            {[...s.envKeys, ...s.headerKeys].join(", ")}
-          </span>
-        )}
-      </div>
+      <span className="mcp-name">{s.name}</span>
+      <span className="mcp-col">{s.enabled ? scopeLabel : `${scopeLabel} · off`}</span>
+      <span className="mcp-col">{s.transport === "stdio" ? "Command" : TRANSPORT_LABEL[s.transport]}</span>
+      <span className="mcp-what" title={[what, ...(s.envKeys.length || s.headerKeys.length ? [`Keys: ${[...s.envKeys, ...s.headerKeys].join(", ")}`] : [])].join("\n")}>
+        {what}
+      </span>
       <div className="mcp-actions">
         {toggle && (
           <button className="ghost small" disabled={busy} onClick={onToggle} title="Turns this name on or off in every project">
