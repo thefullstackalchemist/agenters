@@ -20,7 +20,7 @@
 .ok-text { color: var(--green); font-weight: 700; font-size: 0.8125rem; }
 .error-text { color: var(--red); font-weight: 700; font-size: 0.8125rem; }
 .small { font-size: 0.78125rem; }
-.settings button:not(.primary):not(.ghost):not(.link):not([role="radio"]),
+.settings button:not(.primary):not(.ghost):not(.link):not([role="radio"]):not([role="tab"]),
 .scout-setup button:not(.primary):not(.ghost):not(.link):not(.back-link),
 .scout-head button:not(.primary):not(.ghost) { border: 1px solid var(--border); background: var(--surface); border-radius: 0.5rem; padding: 0.3125rem 0.75rem; font-size: 0.8125rem; font-weight: 700; }
 .ghost.small { padding: 0.1875rem 0.5rem; font-size: 0.75rem; }
