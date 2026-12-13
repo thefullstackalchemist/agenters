@@ -87,4 +87,14 @@ describe("Store", () => {
     store.ingest(a.normalize({ ...base, session_id: "real", hook_event_name: "SessionEnd", reason: "exit" }, at(2)));
     expect(store.getSession("claude-code:real")!.status).toBe("ended");
   });
+
+  it("names projects by folder, and an empty name goes back to the folder's", () => {
+    const store = new Store(":memory:");
+    store.setProjectName("/repo", "  Shop   front ");
+    expect(store.projectNames().get("/repo")).toBe("Shop front");
+    store.setProjectName("/repo", "Storefront");
+    expect([...store.projectNames()]).toEqual([["/repo", "Storefront"]]);
+    store.setProjectName("/repo", "  ");
+    expect(store.projectNames().size).toBe(0);
+  });
 });

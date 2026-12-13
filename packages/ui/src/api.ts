@@ -258,6 +258,14 @@ export class Api {
     const q = new URLSearchParams({ ...(refresh ? { refresh: "1" } : {}), ...(agent ? { agent } : {}) }).toString();
     return this.req<{ usage: UsageState | null }>(`/api/usage${q ? `?${q}` : ""}`).then((r) => r.usage);
   }
+  /** Names given to projects in Agenters (folder → name). */
+  projectNames() {
+    return this.req<{ names: Record<string, string> }>("/api/projects/names").then((r) => r.names);
+  }
+  /** Rename a project in Agenters; an empty name goes back to the folder's. */
+  renameProject(dir: string, name: string) {
+    return this.req<{ names: Record<string, string> }>("/api/projects/name", { method: "POST", body: JSON.stringify({ dir, name }) });
+  }
   projects() {
     return this.req<{ projects: Project[] }>("/api/projects").then((r) => r.projects);
   }

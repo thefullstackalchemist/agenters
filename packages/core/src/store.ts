@@ -140,6 +140,12 @@ export class Store {
       `);
       this.db.pragma("user_version = 5");
     }
+    if (v < 6) {
+      // Names you give projects in Agenters, by folder. Only the label changes: the folder, its git branches and
+      // variant copies (grouped under their project's folder) are untouched.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS project_names (project_dir TEXT PRIMARY KEY, name TEXT NOT NULL);`);
+      this.db.pragma("user_version = 6");
+    }
   }
 
   /** Record the start of a turn. Keeps the chat's first checkpoint and its latest CHECKPOINTS_KEPT. */
@@ -435,6 +441,18 @@ export class Store {
   }
 
   /** Projects with session counts, most recently active first. */
+  /** Names given to projects (folder → name). */
+  projectNames(): Map<string, string> {
+    return new Map((this.db.prepare("SELECT project_dir, name FROM project_names").all() as { project_dir: string; name: string }[]).map((r) => [r.project_dir, r.name]));
+  }
+
+  /** Name a project, or go back to its folder's name (empty). */
+  setProjectName(dir: string, name: string): void {
+    const clean = name.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (clean) this.db.prepare("INSERT INTO project_names (project_dir, name) VALUES (?, ?) ON CONFLICT(project_dir) DO UPDATE SET name = excluded.name").run(dir, clean);
+    else this.db.prepare("DELETE FROM project_names WHERE project_dir = ?").run(dir);
+  }
+
   listProjects(): { project_dir: string; sessions: number; last_seen: string }[] {
     return this.db
       .prepare(

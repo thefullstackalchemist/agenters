@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { baseName } from "@agenters/shared";
 import type { AgentShell, Api, ChatShells } from "../api";
 import { AgentMark } from "../agents";
+import { useProjectName } from "../projectNames";
 import { go } from "../routes";
 
 /** Every terminal escape (colours, cursor moves), so a tail reads as plain text. */
@@ -156,6 +156,7 @@ function ShellTail({ api, sessionId, shell }: { api: Api; sessionId: string; she
 /** For the Agenters tab: every live chat's running shells, to spot the forgotten dev server. */
 export function RunningShells({ api }: { api: Api }) {
   const [chats, setChats] = useState<ChatShells[]>([]);
+  const projectName = useProjectName();
   usePoll(() => void api.allShells().then(setChats, () => {}), 10_000);
   const total = chats.reduce((a, c) => a + c.shells.length, 0);
   return (
@@ -177,7 +178,7 @@ export function RunningShells({ api }: { api: Api }) {
                   <span className="hub-text">
                     <code className="name shell-cmd">{s.command}</code>
                     <span className="muted small">
-                      {c.session.project_dir ? baseName(c.session.project_dir) : "No project"} · {uptime(s.runningSec)}
+                      {c.session.project_dir ? projectName(c.session.project_dir) : "No project"} · {uptime(s.runningSec)}
                       {s.ports.length > 0 && ` · :${s.ports.join(", :")}`}
                     </span>
                   </span>

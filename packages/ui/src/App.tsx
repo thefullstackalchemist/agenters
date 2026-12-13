@@ -1,3 +1,4 @@
+import { ProjectNamesProvider } from "./projectNames";
 import { useFinished } from "./useFinished";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Api, takeToken } from "./api";
@@ -20,7 +21,9 @@ export function App() {
   if (!api) return <Gate />;
   return (
     <AgentsProvider api={api}>
-      <Shell api={api} />
+      <ProjectNamesProvider api={api}>
+        <Shell api={api} />
+      </ProjectNamesProvider>
     </AgentsProvider>
   );
 }
