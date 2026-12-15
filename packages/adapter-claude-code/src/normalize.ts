@@ -17,7 +17,7 @@ const KNOWN_RECORD = /^\s*<(command-name|command-message|command-args|local-comm
 const WRAPPED_RECORD = /^\s*<([a-z]+(?:-[a-z]+)+)>[\s\S]*<\/\1>\s*$/;
 
 /** A typed slash command (`/clear`, `/model opus`) or its record: a poor name for a chat. */
-export const isCommandText = (text: string): boolean => /^\s*\/[A-Za-z]/.test(text) || isCommandRecord(text);
+export const isCommandText = (text: string): boolean => /^\s*\/[A-Za-z][\w:.-]*(?:\s|$)/.test(text) || isCommandRecord(text);
 
 export const AGENT_ID = "claude-code";
 

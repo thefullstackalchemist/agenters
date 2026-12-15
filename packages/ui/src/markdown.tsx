@@ -5,7 +5,7 @@
 import { Fragment, type ReactNode } from "react";
 
 /** A bare web address, without trailing punctuation that ends the sentence. */
-const URL_RE = /https?:\/\/[^\s<>()"'`]+[^\s<>()"'`.,;:!?]/g;
+const URL_RE = /https?:\/\/[^\s<>()"'`…]+[^\s<>()"'`.,;:!?…]/g;
 
 const link = (href: string, label: ReactNode, key: string) => (
   <a key={key} href={href} target="_blank" rel="noopener noreferrer">

@@ -540,8 +540,9 @@ export class Api {
   undoChanges(id: string, scope: ChangesScope, paths: string[]) {
     return this.req<{ undone: string[] }>(`/api/sessions/${encodeURIComponent(id)}/changes/undo`, { method: "POST", body: JSON.stringify({ scope, paths }) });
   }
-  stopShell(id: string, pid: number) {
-    return this.req<{ ok: boolean; stopped: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/stop`, { method: "POST" });
+  /** `detached`: you confirmed stopping a server Agenters can't prove the agent started. */
+  stopShell(id: string, pid: number, detached = false) {
+    return this.req<{ ok: boolean; stopped: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/stop${detached ? "?confirm=detached" : ""}`, { method: "POST" });
   }
   events(id: string, includeSubagents: boolean) {
     return this.req<{ events: AgentEvent[] }>(`/api/sessions/${encodeURIComponent(id)}/events?includeSubagents=${includeSubagents ? 1 : 0}`).then((r) => r.events);

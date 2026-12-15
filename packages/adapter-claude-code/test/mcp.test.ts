@@ -41,3 +41,16 @@ describe("claude.ai connectors", () => {
     expect(claudeAiConnector("gh: npx -y gh-mcp - ✔ Connected")).toBeUndefined();
   });
 });
+
+describe("Claude project servers turned off", () => {
+  it("reads disabledMcpjsonServers for the folder's .mcp.json servers", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agenters-mcp-"));
+    const proj = path.join(dir, "proj");
+    fs.mkdirSync(proj);
+    const claudeJson = path.join(dir, ".claude.json");
+    fs.writeFileSync(claudeJson, JSON.stringify({ projects: { [proj]: { disabledMcpjsonServers: ["off"] } } }));
+    fs.writeFileSync(path.join(proj, ".mcp.json"), JSON.stringify({ mcpServers: { off: { command: "a" }, on: { command: "b" } } }));
+    expect(listClaudeMcp(proj, claudeJson).map((s) => [s.name, s.enabled])).toEqual([["off", false], ["on", true]]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

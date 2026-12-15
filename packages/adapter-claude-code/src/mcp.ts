@@ -46,11 +46,20 @@ const entries = (servers: unknown) => (servers && typeof servers === "object" ? 
 export function listClaudeMcp(project?: string, claudeJson = claudeJsonPath()): McpServer[] {
   const cfg = readJson(claudeJson) ?? {};
   const proj = project ? ((cfg.projects as Record<string, Json> | undefined)?.[project] ?? {}) : undefined;
-  const disabled = new Set(Array.isArray(proj?.disabledMcpServers) ? proj.disabledMcpServers.map(String) : []);
+  const strs = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  const disabled = new Set(strs(proj?.disabledMcpServers));
+  // A project's .mcp.json servers are turned off in their own lists (or allowed one by one when that list is set).
+  const jsonOff = new Set([...disabled, ...strs(proj?.disabledMcpjsonServers)]);
+  const jsonOn = proj && Array.isArray(proj.enabledMcpjsonServers) && proj.enabledMcpjsonServers.length && proj.enableAllProjectMcpServers !== true ? new Set(strs(proj.enabledMcpjsonServers)) : undefined;
   const out = entries(cfg.mcpServers).map(([n, c]) => mcpServerFrom(n, c, "user", disabled));
   if (project) {
     out.push(...entries(proj?.mcpServers).map(([n, c]) => mcpServerFrom(n, c, "local", disabled)));
-    out.push(...entries(readJson(path.join(project, ".mcp.json"))?.mcpServers).map(([n, c]) => mcpServerFrom(n, c, "project", disabled)));
+    out.push(
+      ...entries(readJson(path.join(project, ".mcp.json"))?.mcpServers).map(([n, c]) => {
+        const s = mcpServerFrom(n, c, "project", jsonOff);
+        return jsonOn && !jsonOn.has(n) ? { ...s, enabled: false } : s;
+      }),
+    );
   }
   return out;
 }
@@ -81,7 +90,8 @@ let connectors: { at: number; list: Promise<McpServer[]> } | undefined;
  */
 export function claudeAiConnectors(): Promise<McpServer[]> {
   if (connectors && Date.now() - connectors.at < CONNECTORS_TTL_MS) return connectors.list;
-  const list = claude(["mcp", "list"])
+  const list = Promise.resolve()
+    .then(() => claude(["mcp", "list"]))
     .then((out) => out.split("\n").flatMap((l) => claudeAiConnector(l) ?? []))
     .catch(() => ((connectors = undefined), []));
   connectors = { at: Date.now(), list };

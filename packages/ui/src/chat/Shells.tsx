@@ -112,11 +112,12 @@ function StopButton({ api, sessionId, shell, onStopped }: { api: Api; sessionId:
       disabled={busy}
       onClick={() => {
         setBusy(true);
-        void api.stopShell(sessionId, shell.pid).finally(() => (setBusy(false), setConfirm(false), window.setTimeout(onStopped, 600)));
+        void api.stopShell(sessionId, shell.pid, !!shell.detached).finally(() => (setBusy(false), setConfirm(false), window.setTimeout(onStopped, 600)));
       }}
       onMouseLeave={() => !busy && setConfirm(false)}
+      title={shell.detached ? "It runs in this project, but it may not be the agent's (you might have started it). Click to stop it anyway." : undefined}
     >
-      {busy ? "Stopping…" : "Stop it?"}
+      {busy ? "Stopping…" : shell.detached ? "Might not be the agent's. Stop anyway?" : "Stop it?"}
     </button>
   );
 }

@@ -22,6 +22,7 @@ export function mcpRoutes(r: Router, ctx: DaemonContext) {
   const projectOf = (m: McpCapability, scope: string, project: unknown): string | undefined => {
     const sc = m.scopes.find((s) => s.id === scope);
     if (!sc) throw new HttpError(400, `unknown scope "${scope}"`);
+    if (sc.readOnly) throw new HttpError(400, `${sc.label}: these are managed there, not in Agenters`);
     if (!sc.perProject) return undefined;
     if (typeof project !== "string" || !path.isAbsolute(project) || !fs.existsSync(project) || !fs.statSync(project).isDirectory()) throw new HttpError(400, "pick a project folder for this scope");
     return project;
@@ -82,7 +83,7 @@ const KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,127}$/;
 /** A server to add, checked: a safe name, a transport the agent has, a command or an http(s) URL. */
 function validSpec(s: McpServerSpec | undefined, m: McpCapability): McpServerSpec {
   if (!s || typeof s !== "object") throw new HttpError(400, "spec required");
-  if (typeof s.name !== "string" || !MCP_NAME_RE.test(s.name)) throw new HttpError(400, "name: letters, digits, dot, dash or underscore (up to 64)");
+  if (typeof s.name !== "string" || !MCP_NAME_RE.test(s.name)) throw new HttpError(400, "name: a letter or digit, then letters, digits, dot, dash or underscore (up to 64)");
   if (!m.transports.includes(s.transport as McpTransport)) throw new HttpError(400, `this agent doesn't take ${String(s.transport)} servers`);
   const strMap = (o: unknown, what: string): Record<string, string> | undefined => {
     if (o === undefined) return undefined;
