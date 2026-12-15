@@ -71,9 +71,11 @@ describe("Store", () => {
     store.upsertHistorySession({ id: "claude-code:kept", agent: "claude-code", externalId: "kept", title: markup, startedAt: at(2), lastSeen: at(2) });
     store.ingest(a.normalize({ ...base, session_id: "kept", hook_event_name: "Stop" }, at(3)));
     store.db.prepare("UPDATE sessions SET name = ? WHERE id = 'claude-code:s1'").run(markup);
+    store.upsertHistorySession({ id: "claude-code:bang", agent: "claude-code", externalId: "bang", title: "<bash-input>git status</bash-input>", startedAt: at(2), lastSeen: at(2) });
     store.db.pragma("user_version = 4");
     (store as unknown as { migrate(): void }).migrate();
     expect(store.getSession("claude-code:old")).toBeUndefined();
+    expect(store.getSession("claude-code:bang")).toBeUndefined();
     expect(store.isDeleted("claude-code:old")).toBe(false);
     expect(store.getSession("claude-code:kept")!.name).toBeNull();
     expect(store.getSession("claude-code:s1")!.name).toBeNull();

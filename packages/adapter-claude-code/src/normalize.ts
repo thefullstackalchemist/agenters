@@ -3,12 +3,18 @@ import { toStoredPath } from "@agenters/core";
 import { FILE_EDIT_TOOLS } from "./events.js";
 
 /**
- * Claude Code's record of a slash command (`<command-name>/clear</command-name>…`) or of its output: not
- * something the user said, so never a chat's title. `/clear` starts a new transcript with only this in it.
+ * Claude Code's own records written as "user" messages: a slash command (`<command-name>/clear…`) or its
+ * output, `!` bash mode (`<bash-input>`), background-task notices. Not something the user said, so never a
+ * chat's title. `/clear` starts a new transcript with only such a record in it.
  */
 export function isCommandRecord(text: string): boolean {
-  return /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat)>/.test(text);
+  return KNOWN_RECORD.test(text) || WRAPPED_RECORD.test(text);
 }
+
+/** Tags Claude Code writes as a "user" message: slash commands, `!` bash mode, background-task notices. */
+const KNOWN_RECORD = /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-input|bash-stdout|bash-stderr|task-notification|user-memory-input)>/;
+/** Any message that is one dashed tag from start to end (how Claude Code marks its own records). */
+const WRAPPED_RECORD = /^\s*<([a-z]+(?:-[a-z]+)+)>[\s\S]*<\/\1>\s*$/;
 
 /** A typed slash command (`/clear`, `/model opus`) or its record: a poor name for a chat. */
 export const isCommandText = (text: string): boolean => /^\s*\/[A-Za-z]/.test(text) || isCommandRecord(text);

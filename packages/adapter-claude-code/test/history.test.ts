@@ -64,6 +64,16 @@ describe("messages typed while Claude works", () => {
     expect(asideOf({ type: "user", message: { content: "hi" } })).toBeUndefined();
   });
 
+  it("never titles a chat with Claude Code's other records (! bash mode, task notices)", async () => {
+    const { isCommandRecord } = await import("../src/normalize.js");
+    expect(isCommandRecord("<bash-input>git status</bash-input>")).toBe(true);
+    expect(isCommandRecord("<bash-stdout>On branch main</bash-stdout><bash-stderr></bash-stderr>")).toBe(true);
+    expect(isCommandRecord("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>")).toBe(true);
+    expect(isCommandRecord("<some-future-record>x</some-future-record>")).toBe(true);
+    expect(isCommandRecord("<div> isn't rendering, can you fix it?")).toBe(false);
+    expect(isCommandRecord("Fix the <bash-input> parsing")).toBe(false);
+  });
+
   it("never titles a chat with a slash-command record, and skips chats that are only one (/clear)", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "agenters-hist-"));
     const dir = path.join(root, encodeProjectDir("/Users/me/app"));

@@ -146,6 +146,19 @@ export class Store {
       this.db.exec(`CREATE TABLE IF NOT EXISTS project_names (project_dir TEXT PRIMARY KEY, name TEXT NOT NULL);`);
       this.db.pragma("user_version = 6");
     }
+    if (v < 7) {
+      // As v5, for Claude Code's other records taken as names: `!` bash mode and background-task notices.
+      const bad = `(name LIKE '<bash-%' OR name LIKE '<task-notification%' OR name LIKE '<user-memory-input%')`;
+      this.db.exec(`
+        DELETE FROM access WHERE session_id IN (SELECT id FROM sessions WHERE origin = 'history' AND ${bad});
+        DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM sessions WHERE origin = 'history' AND ${bad});
+        DELETE FROM sessions WHERE origin = 'history' AND ${bad}
+          AND id NOT IN (SELECT session_id FROM events) AND id NOT IN (SELECT parent_session_id FROM sessions WHERE parent_session_id IS NOT NULL)
+          AND id NOT IN (SELECT forked_from FROM sessions WHERE forked_from IS NOT NULL);
+        UPDATE sessions SET name = NULL WHERE ${bad};
+      `);
+      this.db.pragma("user_version = 7");
+    }
   }
 
   /** Record the start of a turn. Keeps the chat's first checkpoint and its latest CHECKPOINTS_KEPT. */
