@@ -71,9 +71,11 @@ describe("Store", () => {
     store.upsertHistorySession({ id: "claude-code:kept", agent: "claude-code", externalId: "kept", title: markup, startedAt: at(2), lastSeen: at(2) });
     store.ingest(a.normalize({ ...base, session_id: "kept", hook_event_name: "Stop" }, at(3)));
     store.db.prepare("UPDATE sessions SET name = ? WHERE id = 'claude-code:s1'").run(markup);
+    store.upsertHistorySession({ id: "claude-code:bang", agent: "claude-code", externalId: "bang", title: "<bash-input>git status</bash-input>", startedAt: at(2), lastSeen: at(2) });
     store.db.pragma("user_version = 4");
     (store as unknown as { migrate(): void }).migrate();
     expect(store.getSession("claude-code:old")).toBeUndefined();
+    expect(store.getSession("claude-code:bang")).toBeUndefined();
     expect(store.isDeleted("claude-code:old")).toBe(false);
     expect(store.getSession("claude-code:kept")!.name).toBeNull();
     expect(store.getSession("claude-code:s1")!.name).toBeNull();
@@ -86,5 +88,42 @@ describe("Store", () => {
     store.ingest(a.normalize({ ...base, session_id: "real", hook_event_name: "SessionStart", source: "startup" }, at(1)));
     store.ingest(a.normalize({ ...base, session_id: "real", hook_event_name: "SessionEnd", reason: "exit" }, at(2)));
     expect(store.getSession("claude-code:real")!.status).toBe("ended");
+  });
+
+  it("names projects by folder, and an empty name goes back to the folder's", () => {
+    const store = new Store(":memory:");
+    store.setProjectName("/repo", "  Shop   front ");
+    expect(store.projectNames().get("/repo")).toBe("Shop front");
+    store.setProjectName("/repo", "Storefront");
+    expect([...store.projectNames()]).toEqual([["/repo", "Storefront"]]);
+    store.setProjectName("/repo", "  ");
+    expect(store.projectNames().size).toBe(0);
+  });
+
+  it("drops a terminal chat that ends with nothing in it, keeps one with a prompt", () => {
+    const store = new Store(":memory:");
+    store.ingest(a.normalize({ ...base, session_id: "quit", hook_event_name: "SessionStart", source: "startup" }, at(0)));
+    store.ingest(a.normalize({ ...base, session_id: "quit", hook_event_name: "SessionEnd", reason: "exit" }, at(1)));
+    expect(store.dropIfEmpty("claude-code:quit")).toBe(true);
+    expect(store.getSession("claude-code:quit")).toBeUndefined();
+    expect(store.isDeleted("claude-code:quit")).toBe(false);
+
+    store.ingest(a.normalize({ ...base, session_id: "used", hook_event_name: "SessionStart", source: "startup" }, at(2)));
+    store.ingest(a.normalize({ ...base, session_id: "used", hook_event_name: "UserPromptSubmit", prompt: "/Users/me/app/x.ts crashes on load" }, at(3)));
+    expect(store.dropIfEmpty("claude-code:used")).toBe(false);
+    // An absolute path isn't a slash command: the chat is named after it.
+    expect(store.getSession("claude-code:used")!.name).toBe("/Users/me/app/x.ts crashes on load");
+  });
+
+  it("name clean-ups keep a kept chat's access and checkpoints", () => {
+    const store = new Store(":memory:");
+    const markup = "<command-name>/model</command-name>";
+    store.upsertHistorySession({ id: "claude-code:kept", agent: "claude-code", externalId: "kept", title: markup, startedAt: at(0), lastSeen: at(0) });
+    store.ingest(a.normalize({ ...base, session_id: "kept", hook_event_name: "Stop" }, at(1)));
+    store.addCheckpoint("claude-code:kept", { at: at(1), root: "/repo", tree: "abc" });
+    store.db.pragma("user_version = 4");
+    (store as unknown as { migrate(): void }).migrate();
+    expect(store.getSession("claude-code:kept")!.name).toBeNull();
+    expect(store.checkpoints("claude-code:kept")).toHaveLength(1);
   });
 });

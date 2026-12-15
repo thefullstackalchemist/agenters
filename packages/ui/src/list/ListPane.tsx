@@ -47,7 +47,7 @@ export function ListPane({
       </div>
       <PreparingRows variants={preparing} selected={route.name === "variant" ? route.id : undefined} />
       {sessions.length > 0 ? (
-        <ProjectGroups sessions={sessions} finished={finished} selectedId={route.name === "session" ? route.id : undefined} projects={projects} agent={agent} onAgent={onAgent} />
+        <ProjectGroups api={api} sessions={sessions} finished={finished} selectedId={route.name === "session" ? route.id : undefined} projects={projects} agent={agent} onAgent={onAgent} />
       ) : (
         preparing.length === 0 && (
           <div className="empty">

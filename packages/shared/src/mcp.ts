@@ -54,4 +54,5 @@ export interface AgentMcp {
   error?: string;
 }
 
-export const MCP_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+/** Starts with a letter or digit, so a name is never taken for a CLI option (`-s`, `--help`). */
+export const MCP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;

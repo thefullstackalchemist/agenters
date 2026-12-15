@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ACTIVE_ACTIVITIES, baseName, hueOf } from "@agenters/shared";
-import type { Project, Session } from "../api";
+import type { Api, Project, Session } from "../api";
+import { useProjectName } from "../projectNames";
 import { useAgents } from "../agents";
 import { AgentGlyph } from "../components/AgentGlyph";
 import { go } from "../routes";
@@ -35,6 +36,7 @@ function byProject(sessions: Session[]): { dir: string; chats: Session[] }[] {
  * also shows the project's chats with other agents (logo × count; click to switch tabs). + starts a chat there.
  */
 export function ProjectGroups({
+  api,
   sessions,
   finished,
   selectedId,
@@ -42,6 +44,7 @@ export function ProjectGroups({
   agent,
   onAgent,
 }: {
+  api: Api;
   sessions: Session[];
   finished: Set<string>;
   selectedId?: string;
@@ -52,6 +55,9 @@ export function ProjectGroups({
 }) {
   const perAgent = new Map(projects.map((p) => [p.project_dir, p.agents]));
   const [folded, setFolded] = useState(loadFolded);
+  const projectName = useProjectName();
+  /** The project being renamed (inline, in place of its label). */
+  const [renaming, setRenaming] = useState<string | null>(null);
   /**
    * Projects whose idle chats you've revealed, with which chats were active then. Starting another chat (or one
    * stopping) changes that, and the idle ones fold away again.
@@ -106,13 +112,29 @@ export function ProjectGroups({
         return (
           <li key={dir} className={`project-group ${open ? "open" : ""} ${!open && chats.some((c) => finished.has(c.id)) ? "has-finished" : ""}`} data-project={dir} style={{ "--pill-h": String(hueOf(dir)) } as CSSProperties}>
             <div className="group-head">
-              <button className="group-label" aria-expanded={open} title={dir} onClick={() => setOpen(dir, !open)}>
-                <span className="group-caret" aria-hidden="true" />
-                {baseName(dir) || "No project"}
-                {busy && !open && <AgentGlyph brand={agents.brand(busy.agent)} size={13} active />}
-              </button>
+              {renaming === dir ? (
+                <RenameInput
+                  initial={projectName(dir)}
+                  folder={baseName(dir)}
+                  onDone={(name) => {
+                    setRenaming(null);
+                    if (name !== undefined && name !== projectName(dir)) void api.renameProject(dir, name === baseName(dir) ? "" : name).catch(() => {});
+                  }}
+                />
+              ) : (
+                <button className="group-label" aria-expanded={open} title={`${dir}\nDouble-click to rename`} onClick={() => setOpen(dir, !open)} onDoubleClick={() => dir && setRenaming(dir)}>
+                  <span className="group-caret" aria-hidden="true" />
+                  {projectName(dir) || "No project"}
+                  {busy && !open && <AgentGlyph brand={agents.brand(busy.agent)} size={13} active />}
+                </button>
+              )}
+              {dir && renaming !== dir && (
+                <button className="group-rename" title="Rename this project in Agenters (the folder keeps its name)" aria-label={`Rename ${projectName(dir)}`} onClick={() => setRenaming(dir)}>
+                  ✎
+                </button>
+              )}
               {dir && (
-                <button className="group-new" title={`New chat in ${baseName(dir)}${agent ? ` with ${agents.get(agent)?.displayName ?? agent}` : ""}`} aria-label={`New chat in ${baseName(dir)}`} onClick={() => go.newChat(dir, agent ?? undefined)}>
+                <button className="group-new" title={`New chat in ${projectName(dir)}${agent ? ` with ${agents.get(agent)?.displayName ?? agent}` : ""}`} aria-label={`New chat in ${projectName(dir)}`} onClick={() => go.newChat(dir, agent ?? undefined)}>
                   +
                 </button>
               )}
@@ -145,5 +167,33 @@ export function ProjectGroups({
         );
       })}
     </ul>
+  );
+}
+
+/** The project label as a text box: Enter or leaving saves, Esc cancels, an empty name goes back to the folder's. */
+function RenameInput({ initial, folder, onDone }: { initial: string; folder: string; onDone: (name: string | undefined) => void }) {
+  const [value, setValue] = useState(initial);
+  const done = useRef(false);
+  const finish = (name: string | undefined) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(name === undefined ? undefined : name.trim() || folder);
+  };
+  return (
+    <input
+      className="group-label group-rename-input"
+      value={value}
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      placeholder={folder}
+      maxLength={80}
+      aria-label="Project name"
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(value);
+        else if (e.key === "Escape") finish(undefined);
+      }}
+      onBlur={() => finish(value)}
+    />
   );
 }

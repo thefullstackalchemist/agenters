@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { baseName } from "@agenters/shared";
 import type { AgentShell, Api, ChatShells } from "../api";
 import { AgentMark } from "../agents";
+import { useProjectName } from "../projectNames";
 import { go } from "../routes";
 
 /** Every terminal escape (colours, cursor moves), so a tail reads as plain text. */
@@ -112,11 +112,12 @@ function StopButton({ api, sessionId, shell, onStopped }: { api: Api; sessionId:
       disabled={busy}
       onClick={() => {
         setBusy(true);
-        void api.stopShell(sessionId, shell.pid).finally(() => (setBusy(false), setConfirm(false), window.setTimeout(onStopped, 600)));
+        void api.stopShell(sessionId, shell.pid, !!shell.detached).finally(() => (setBusy(false), setConfirm(false), window.setTimeout(onStopped, 600)));
       }}
       onMouseLeave={() => !busy && setConfirm(false)}
+      title={shell.detached ? "It runs in this project, but it may not be the agent's (you might have started it). Click to stop it anyway." : undefined}
     >
-      {busy ? "Stopping…" : "Stop it?"}
+      {busy ? "Stopping…" : shell.detached ? "Might not be the agent's. Stop anyway?" : "Stop it?"}
     </button>
   );
 }
@@ -156,6 +157,7 @@ function ShellTail({ api, sessionId, shell }: { api: Api; sessionId: string; she
 /** For the Agenters tab: every live chat's running shells, to spot the forgotten dev server. */
 export function RunningShells({ api }: { api: Api }) {
   const [chats, setChats] = useState<ChatShells[]>([]);
+  const projectName = useProjectName();
   usePoll(() => void api.allShells().then(setChats, () => {}), 10_000);
   const total = chats.reduce((a, c) => a + c.shells.length, 0);
   return (
@@ -177,7 +179,7 @@ export function RunningShells({ api }: { api: Api }) {
                   <span className="hub-text">
                     <code className="name shell-cmd">{s.command}</code>
                     <span className="muted small">
-                      {c.session.project_dir ? baseName(c.session.project_dir) : "No project"} · {uptime(s.runningSec)}
+                      {c.session.project_dir ? projectName(c.session.project_dir) : "No project"} · {uptime(s.runningSec)}
                       {s.ports.length > 0 && ` · :${s.ports.join(", :")}`}
                     </span>
                   </span>

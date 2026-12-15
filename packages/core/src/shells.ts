@@ -62,6 +62,13 @@ function describe(s: ProcInfo, tree: ProcInfo[], ports: Map<number, number[]>, n
   };
 }
 
+/** Every listening port on the machine, kept a few seconds (open chats poll their shells). */
+let portsCache: { at: number; ports: Map<number, number[]> } | undefined;
+const allPorts = (now: number) => {
+  if (!portsCache || now - portsCache.at > 5000) portsCache = { at: now, ports: platform.listeningPorts() };
+  return portsCache.ports;
+};
+
 const inside = (cwd: string, dir: string) => cwd === dir || cwd.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
 const real = (p: string) => {
   try {
@@ -74,10 +81,11 @@ const real = (p: string) => {
 /**
  * Servers left running in a project: a process listening on a port whose topmost ancestor was handed to the
  * system (parent pid 1) because the shell that started it exited, working in `dir`, and started between `from`
- * and `to` (ms). That's what `npm run dev &` or `nohup … &` from an agent's Bash leaves behind.
+ * and `to` (ms). That's what `npm run dev &` or `nohup … &` from an agent's Bash leaves behind, but nothing
+ * proves the agent started it (you might have, from a terminal), so stopping one asks first.
  */
 export function detachedServers(dir: string, from: number, to: number, procs: ProcInfo[] = platform.listProcesses(), now = Date.now()): AgentShell[] {
-  const ports = platform.listeningPorts();
+  const ports = allPorts(now);
   if (!ports.size) return [];
   const byPid = new Map(procs.map((p) => [p.pid, p]));
   const roots = new Map<number, ProcInfo>();

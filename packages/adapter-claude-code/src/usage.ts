@@ -2,18 +2,20 @@
  * Plan usage, read by running Claude Code's own `/usage` command headless. `/usage` is answered locally
  * (no model call). We pass --no-session-persistence so no transcript is written, and disable hooks for
  * the probe so it never shows up as a session. The text format isn't documented: we parse the
- * "<label>: N% used · resets <when>" lines and always keep the raw text as a fallback.
+ * "<label>: N% used · … · resets <when>" lines (other parts, like "2h 5m of 5h", may sit in between) and
+ * always keep the raw text as a fallback.
  */
 import { spawn } from "node:child_process";
 import os from "node:os";
 import type { UsageCapability, UsageInfo, UsageLimit } from "@agenters/core";
 import { findClaude } from "./chat.js";
 
-const LIMIT_LINE = /^\s*([^:\n]{2,60}):\s*(\d{1,3})% used(?:\s*·\s*resets\s+(.+?))?\s*$/gm;
+const LIMIT_LINE = /^\s*([^:\n]{2,60}):\s*(\d{1,3})% used(.*)$/gm;
+const RESETS = /·\s*resets\s+(.+?)\s*(?:·|$)/;
 
 export function parseUsage(text: string): Omit<UsageInfo, "fetchedAt"> {
   const limits: UsageLimit[] = [];
-  for (const m of text.matchAll(LIMIT_LINE)) limits.push({ label: m[1]!.trim(), percent: Math.min(100, Number(m[2])), resets: m[3]?.trim() });
+  for (const m of text.matchAll(LIMIT_LINE)) limits.push({ label: m[1]!.trim(), percent: Math.min(100, Number(m[2])), resets: RESETS.exec(m[3] ?? "")?.[1]?.trim() });
   const first = text.split("\n").find((l) => l.trim())?.trim();
   const plan = first && !/\d+% used/.test(first) ? first : undefined;
   return { limits, plan, raw: text.trim() };

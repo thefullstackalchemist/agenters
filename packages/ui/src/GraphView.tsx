@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
 import { ACTIVITY_LABEL, baseName, hueOf } from "@agenters/shared";
+import { useProjectName } from "./projectNames";
 import type { Api, Session } from "./api";
 import { useAgents } from "./agents";
 import { AgentGlyph } from "./components/AgentGlyph";
@@ -39,7 +40,7 @@ type GraphLink = SimulationLinkDatum<GraphNode> & { kind: "hub" | "chat" | "sub"
  * chats pulled to their project and subagents to their chat, nothing overlapping. Run to rest up front
  * (no animation), so the picture is stable. Busy chats show at most a few subagents plus a "+N" bubble.
  */
-export function layoutGraph(sessions: Session[]) {
+export function layoutGraph(sessions: Session[], nameOf: (dir: string) => string = baseName) {
   const subsOf = new Map<string, Session[]>();
   for (const s of sessions) if (s.parent_session_id) subsOf.set(s.parent_session_id, [...(subsOf.get(s.parent_session_id) ?? []), s]);
   const byProject = new Map<string, Session[]>();
@@ -50,7 +51,7 @@ export function layoutGraph(sessions: Session[]) {
   const recent = (list: Session[]) => [...list].sort((a, b) => (a.last_seen < b.last_seen ? 1 : -1));
   for (const [dir, list] of byProject) {
     const hue = hueOf(dir);
-    const p: GraphNode = { id: `p:${dir}`, kind: "project", r: 20, hue, dir, label: dir ? baseName(dir) : "No project" };
+    const p: GraphNode = { id: `p:${dir}`, kind: "project", r: 20, hue, dir, label: dir ? nameOf(dir) : "No project" };
     nodes.push(p);
     links.push({ source: "hub", target: p.id, kind: "hub", hue, dist: 150 });
     const sorted = recent(list);
@@ -113,7 +114,8 @@ export function GraphView({ api, tick }: { api: Api; tick: number }) {
     const roots = new Set(all.filter((s) => !s.parent_session_id && Date.parse(s.last_seen) >= since).map((s) => s.id));
     return all.filter((s) => roots.has(s.parent_session_id ?? s.id));
   }, [sessions, win]);
-  const { nodes, links, box: bounds } = useMemo(() => layoutGraph(inWindow), [inWindow]);
+  const projectName = useProjectName();
+  const { nodes, links, box: bounds } = useMemo(() => layoutGraph(inWindow, projectName), [inWindow, projectName]);
 
   // Fit the drawing to the pane.
   const box = useRef<HTMLDivElement>(null);

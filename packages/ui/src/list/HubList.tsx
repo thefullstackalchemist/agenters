@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Api, ScoutInfo, ScoutKitInfo } from "../api";
 import type { Route } from "../routes";
-import { baseName } from "@agenters/shared";
+import { useProjectName } from "../projectNames";
 import { ScoutMark } from "../scouts/ScoutMark";
 import { goScout } from "../scouts/routes";
 import { useUnread } from "../useUnread";
@@ -13,6 +13,7 @@ export function HubList({ api, route }: { api: Api; route: Route }) {
   const [scouts, setScouts] = useState<ScoutInfo[]>([]);
   const [kits, setKits] = useState<ScoutKitInfo[]>([]);
   const unread = useUnread(api);
+  const projectName = useProjectName();
   useEffect(() => {
     api.scouts().then(setScouts, () => {});
     api.scoutKits().then((k) => setKits(k.kits), () => {});
@@ -40,7 +41,7 @@ export function HubList({ api, route }: { api: Api; route: Route }) {
                 <span className="hub-text">
                   <span className="name">{s.name}</span>
                   <small className="muted">
-                    {kitOf(s.kit)?.name ?? s.kit} · {baseName(s.project)}
+                    {kitOf(s.kit)?.name ?? s.kit} · {projectName(s.project)}
                   </small>
                 </span>
               </button>

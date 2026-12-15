@@ -197,7 +197,7 @@ function AddServer({ a, project, busy, onCancel, onAdd }: { a: AgentMcp; project
       <div className="row">
         <label className="field">
           <span>Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="github" pattern="[A-Za-z0-9_.\-]{1,64}" required />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="github" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}" required />
         </label>
         <label className="field">
           <span>Where</span>

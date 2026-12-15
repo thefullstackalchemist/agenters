@@ -32,7 +32,7 @@ const LOG_CHARS = 64_000;
 const KEEP_DONE_MS = 30 * 60_000;
 
 export class BangRuns {
-  private runs = new Map<string, BangRun & { pid?: number; stopped?: boolean }>();
+  private runs = new Map<string, BangRun & { pid?: number; stopped?: boolean; overtime?: boolean }>();
 
   constructor(private broadcast: (type: string, data: unknown) => void) {}
 
@@ -41,10 +41,15 @@ export class BangRuns {
     this.prune();
     const same = [...this.runs.values()].find((r) => r.sessionId === sessionId && !r.result && r.command === command);
     if (same) throw new Error(`"${command}" is still running in this chat. Stop it or wait for it to finish.`);
-    const run: BangRun & { pid?: number; stopped?: boolean } = { id: crypto.randomUUID(), sessionId, command, startedAt: new Date().toISOString(), log: "" };
+    const run: BangRun & { pid?: number; stopped?: boolean; overtime?: boolean } = { id: crypto.randomUUID(), sessionId, command, startedAt: new Date().toISOString(), log: "" };
     this.runs.set(run.id, run);
     this.broadcast("bang", { sessionId, run: view(run) });
-    const timer = setTimeout(() => this.stop(sessionId, run.id), MAX_RUN_MS);
+    // The hour is up: stopped, but not by you (reported as timed out).
+    const timer = setTimeout(() => {
+      if (run.result || !run.pid) return;
+      run.overtime = true;
+      stopTree(run.pid);
+    }, MAX_RUN_MS);
     void platform
       .runShellCommand(command, cwd, {
         timeoutMs: MAX_RUN_MS + 60_000,
@@ -56,7 +61,7 @@ export class BangRuns {
       })
       .then((r) => {
         clearTimeout(timer);
-        run.result = { ...r, stopped: run.stopped || undefined };
+        run.result = { ...r, timedOut: r.timedOut || !!run.overtime, stopped: run.stopped || undefined };
         run.endedAt = new Date().toISOString();
         this.broadcast("bang", { sessionId, run: view(run) });
       });

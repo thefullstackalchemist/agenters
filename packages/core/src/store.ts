@@ -130,16 +130,67 @@ export class Store {
       // dropped (not marked deleted): history sync brings back those with real content under a proper name, and
       // leaves out the empty ones `/clear` starts. Others just lose the bad name.
       const bad = `(name LIKE '<command-%' OR name LIKE '<local-command%')`;
-      this.db.exec(`
-        DELETE FROM access WHERE session_id IN (SELECT id FROM sessions WHERE origin = 'history' AND ${bad});
-        DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM sessions WHERE origin = 'history' AND ${bad});
-        DELETE FROM sessions WHERE origin = 'history' AND ${bad}
-          AND id NOT IN (SELECT session_id FROM events) AND id NOT IN (SELECT parent_session_id FROM sessions WHERE parent_session_id IS NOT NULL)
-          AND id NOT IN (SELECT forked_from FROM sessions WHERE forked_from IS NOT NULL);
-        UPDATE sessions SET name = NULL WHERE ${bad};
-      `);
+      this.dropBadImports(bad);
       this.db.pragma("user_version = 5");
     }
+    if (v < 6) {
+      // Names you give projects in Agenters, by folder. Only the label changes: the folder, its git branches and
+      // variant copies (grouped under their project's folder) are untouched.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS project_names (project_dir TEXT PRIMARY KEY, name TEXT NOT NULL);`);
+      this.db.pragma("user_version = 6");
+    }
+    if (v < 7) {
+      // As v5, for Claude Code's other records taken as names: `!` bash mode and background-task notices.
+      const bad = `(name LIKE '<bash-%' OR name LIKE '<task-notification%' OR name LIKE '<user-memory-input%')`;
+      this.dropBadImports(bad);
+      this.db.pragma("user_version = 7");
+    }
+    if (v < 8) {
+      // Terminal chats that ended with nothing in them (opened and quit, /clear, a launch with no prompt).
+      for (const { id } of this.db.prepare(`SELECT id FROM sessions WHERE ${Store.EMPTY_HOOK_CHAT} AND status = 'ended'`).all() as { id: string }[]) this.dropIfEmpty(id);
+      this.db.pragma("user_version = 8");
+    }
+  }
+
+  /**
+   * A chat seen only through hooks with no name and nothing but its start/end: Claude started and stopped
+   * without a message (opened and quit, `/clear`, an IDE or script launch). Nothing else points at it.
+   */
+  private static readonly EMPTY_HOOK_CHAT = `kind = 'session' AND origin = 'hook' AND name IS NULL
+    AND NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id = sessions.id AND e.type NOT IN ('session.start', 'session.end'))
+    AND NOT EXISTS (SELECT 1 FROM sessions c WHERE c.parent_session_id = sessions.id OR c.forked_from = sessions.id)
+    AND NOT EXISTS (SELECT 1 FROM checkpoints k WHERE k.session_id = sessions.id)`;
+
+  /**
+   * Remove a chat that ended empty (see EMPTY_HOOK_CHAT), so it doesn't sit in the list as "Untitled chat".
+   * Not marked deleted: resuming it brings it back. Returns whether it was removed.
+   */
+  dropIfEmpty(id: string): boolean {
+    return this.db.transaction(() => {
+      if (!this.db.prepare(`SELECT 1 FROM sessions WHERE id = ? AND ${Store.EMPTY_HOOK_CHAT}`).get(id)) return false;
+      this.db.prepare("DELETE FROM access WHERE session_id = ?").run(id);
+      this.db.prepare("DELETE FROM events WHERE session_id = ?").run(id);
+      this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+      return true;
+    })();
+  }
+
+  /**
+   * For the name clean-ups (v5, v7): drop imported chats named `bad` that nothing else holds on to (no events,
+   * subagents or forks; history sync brings back any with real content), with their access and checkpoints;
+   * the rest keep everything and just lose the name.
+   */
+  private dropBadImports(bad: string): void {
+    this.db.exec(`
+      CREATE TEMP TABLE bad_imports AS SELECT id FROM sessions WHERE origin = 'history' AND ${bad}
+        AND id NOT IN (SELECT session_id FROM events) AND id NOT IN (SELECT parent_session_id FROM sessions WHERE parent_session_id IS NOT NULL)
+        AND id NOT IN (SELECT forked_from FROM sessions WHERE forked_from IS NOT NULL);
+      DELETE FROM access WHERE session_id IN (SELECT id FROM bad_imports);
+      DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM bad_imports);
+      DELETE FROM sessions WHERE id IN (SELECT id FROM bad_imports);
+      DROP TABLE bad_imports;
+      UPDATE sessions SET name = NULL WHERE ${bad};
+    `);
   }
 
   /** Record the start of a turn. Keeps the chat's first checkpoint and its latest CHECKPOINTS_KEPT. */
@@ -435,6 +486,18 @@ export class Store {
   }
 
   /** Projects with session counts, most recently active first. */
+  /** Names given to projects (folder → name). */
+  projectNames(): Map<string, string> {
+    return new Map((this.db.prepare("SELECT project_dir, name FROM project_names").all() as { project_dir: string; name: string }[]).map((r) => [r.project_dir, r.name]));
+  }
+
+  /** Name a project, or go back to its folder's name (empty). */
+  setProjectName(dir: string, name: string): void {
+    const clean = name.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (clean) this.db.prepare("INSERT INTO project_names (project_dir, name) VALUES (?, ?) ON CONFLICT(project_dir) DO UPDATE SET name = excluded.name").run(dir, clean);
+    else this.db.prepare("DELETE FROM project_names WHERE project_dir = ?").run(dir);
+  }
+
   listProjects(): { project_dir: string; sessions: number; last_seen: string }[] {
     return this.db
       .prepare(

@@ -258,6 +258,14 @@ export class Api {
     const q = new URLSearchParams({ ...(refresh ? { refresh: "1" } : {}), ...(agent ? { agent } : {}) }).toString();
     return this.req<{ usage: UsageState | null }>(`/api/usage${q ? `?${q}` : ""}`).then((r) => r.usage);
   }
+  /** Names given to projects in Agenters (folder → name). */
+  projectNames() {
+    return this.req<{ names: Record<string, string> }>("/api/projects/names").then((r) => r.names);
+  }
+  /** Rename a project in Agenters; an empty name goes back to the folder's. */
+  renameProject(dir: string, name: string) {
+    return this.req<{ names: Record<string, string> }>("/api/projects/name", { method: "POST", body: JSON.stringify({ dir, name }) });
+  }
   projects() {
     return this.req<{ projects: Project[] }>("/api/projects").then((r) => r.projects);
   }
@@ -532,8 +540,9 @@ export class Api {
   undoChanges(id: string, scope: ChangesScope, paths: string[]) {
     return this.req<{ undone: string[] }>(`/api/sessions/${encodeURIComponent(id)}/changes/undo`, { method: "POST", body: JSON.stringify({ scope, paths }) });
   }
-  stopShell(id: string, pid: number) {
-    return this.req<{ ok: boolean; stopped: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/stop`, { method: "POST" });
+  /** `detached`: you confirmed stopping a server Agenters can't prove the agent started. */
+  stopShell(id: string, pid: number, detached = false) {
+    return this.req<{ ok: boolean; stopped: number }>(`/api/sessions/${encodeURIComponent(id)}/shells/${pid}/stop${detached ? "?confirm=detached" : ""}`, { method: "POST" });
   }
   events(id: string, includeSubagents: boolean) {
     return this.req<{ events: AgentEvent[] }>(`/api/sessions/${encodeURIComponent(id)}/events?includeSubagents=${includeSubagents ? 1 : 0}`).then((r) => r.events);

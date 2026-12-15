@@ -35,6 +35,13 @@ describe("history (transcripts on disk)", () => {
 
 import { parseUsage } from "../src/usage.js";
 describe("parseUsage", () => {
+  it("reads the newer format with time used between the percent and the reset", () => {
+    const u = parseUsage("You are currently using your subscription to power your Claude Code usage\n\nCurrent session: 49% used · 2h 5m of 5h · resets Dec 13 at 12:50am (Asia/Calcutta)\nCurrent week (all models): 15% used · day 5 of 7 · resets Dec 15 at 9:30pm (Asia/Calcutta)\n\nLast 24h · 134 requests · 2 sessions\n  52%  Start fresh when you switch tasks · run /clear");
+    expect(u.limits).toEqual([
+      { label: "Current session", percent: 49, resets: "Dec 13 at 12:50am (Asia/Calcutta)" },
+      { label: "Current week (all models)", percent: 15, resets: "Dec 15 at 9:30pm (Asia/Calcutta)" },
+    ]);
+  });
   it("reads limit lines and the plan line, keeping the raw text", () => {
     const u = parseUsage("You are currently using your subscription\n\nCurrent session: 86% used · resets Dec 2 at 7:40pm (Asia/Calcutta)\nCurrent week (all models): 11% used · resets Dec 8 at 9:30pm\n\nLast 24h · 360 requests");
     expect(u.plan).toBe("You are currently using your subscription");
@@ -55,6 +62,16 @@ describe("messages typed while Claude works", () => {
     expect(asideOf(q({ prompt: "<agent-message>", origin: { kind: "peer" }, isMeta: true }))).toBeUndefined();
     expect(asideOf(q({ prompt: "<task-notification>", commandMode: "task-notification" }))).toBeUndefined();
     expect(asideOf({ type: "user", message: { content: "hi" } })).toBeUndefined();
+  });
+
+  it("never titles a chat with Claude Code's other records (! bash mode, task notices)", async () => {
+    const { isCommandRecord } = await import("../src/normalize.js");
+    expect(isCommandRecord("<bash-input>git status</bash-input>")).toBe(true);
+    expect(isCommandRecord("<bash-stdout>On branch main</bash-stdout><bash-stderr></bash-stderr>")).toBe(true);
+    expect(isCommandRecord("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>")).toBe(true);
+    expect(isCommandRecord("<some-future-record>x</some-future-record>")).toBe(true);
+    expect(isCommandRecord("<div> isn't rendering, can you fix it?")).toBe(false);
+    expect(isCommandRecord("Fix the <bash-input> parsing")).toBe(false);
   });
 
   it("never titles a chat with a slash-command record, and skips chats that are only one (/clear)", () => {

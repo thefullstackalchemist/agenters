@@ -67,8 +67,10 @@ export function shellRoutes(r: Router, ctx: DaemonContext) {
     return tailFile(sh.output, bytes);
   });
 
-  r.post("/api/sessions/:id/shells/:pid/stop", ({ params }) => {
+  r.post("/api/sessions/:id/shells/:pid/stop", ({ params, url }) => {
     const sh = shell(chat(params.id!), Number(params.pid));
+    // Not provably the agent's: only when the user said so after being told.
+    if (sh.detached && url.searchParams.get("confirm") !== "detached") throw new HttpError(409, "This server is running on its own in the project; Agenters can't tell for sure that the agent started it. Confirm to stop it.");
     return { ok: true, stopped: stopTree(sh.pid) };
   });
 }

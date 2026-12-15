@@ -12,6 +12,7 @@ export interface PendingApproval {
   agent: string;
   summary: string;
   tool?: string;
+  canRemember?: boolean;
   ask?: { kind: "questions" | "plan" | "form" | "url" };
 }
 interface AgentRow {

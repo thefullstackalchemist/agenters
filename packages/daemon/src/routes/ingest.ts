@@ -37,6 +37,11 @@ export function ingestRoutes(r: Router, ctx: DaemonContext) {
     if (driven) ctx.drivenSessions.add(ev.parentSessionId ?? ev.sessionId);
     const result = store.ingest(ev, enrich(ev, adapter));
     if (!result) return { ok: true }; // a chat the user deleted
+    // Ended with nothing in it (opened and quit, /clear, a launch with no prompt): not worth a row in the list.
+    if (ev.type === "session.end" && !ev.parentSessionId && store.dropIfEmpty(ev.sessionId)) {
+      ctx.broadcast("sessions", { deleted: [ev.sessionId] });
+      return { ok: true };
+    }
     ctx.broadcast("event", { event: result.event, session: ctx.decorate(store.getSession(ev.sessionId)!) });
     if (ev.child) ctx.broadcast("session", store.getSession(ev.child.sessionId));
     // A turn starting in a terminal: note the project's files (chats Agenters runs do this when they send).
