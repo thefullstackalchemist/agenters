@@ -111,6 +111,14 @@ describe("Store", () => {
     store.ingest(a.normalize({ ...base, session_id: "used", hook_event_name: "SessionStart", source: "startup" }, at(2)));
     store.ingest(a.normalize({ ...base, session_id: "used", hook_event_name: "UserPromptSubmit", prompt: "/Users/me/app/x.ts crashes on load" }, at(3)));
     expect(store.dropIfEmpty("claude-code:used")).toBe(false);
+
+    // Opened, then /resume'd into another chat: a command prompt, no reply, no end.
+    store.ingest(a.normalize({ ...base, session_id: "resumed", hook_event_name: "SessionStart", source: "startup" }, at(4)));
+    store.ingest(a.normalize({ ...base, session_id: "resumed", hook_event_name: "UserPromptSubmit", prompt: "/resume" }, at(5)));
+    expect(store.getSession("claude-code:resumed")!.status).toBe("running");
+    expect(store.quietEmptyChats(at(4)).map((s) => s.id)).toEqual([]);
+    expect(store.quietEmptyChats(at(60)).map((s) => s.id)).toEqual(["claude-code:resumed"]);
+    expect(store.dropIfEmpty("claude-code:resumed")).toBe(true);
     // An absolute path isn't a slash command: the chat is named after it.
     expect(store.getSession("claude-code:used")!.name).toBe("/Users/me/app/x.ts crashes on load");
   });

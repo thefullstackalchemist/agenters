@@ -153,13 +153,22 @@ export class Store {
   }
 
   /**
-   * A chat seen only through hooks with no name and nothing but its start/end: Claude started and stopped
-   * without a message (opened and quit, `/clear`, an IDE or script launch). Nothing else points at it.
+   * A chat seen only through hooks with no name and nothing said in it: Claude started without a message, or
+   * with only slash commands (opened and quit, `/clear`, `/resume` into another chat, `/model`, an IDE or script
+   * launch). Slash-command prompts are stored with the command as summary; a real prompt would have named it.
+   * Nothing else points at it.
    */
   private static readonly EMPTY_HOOK_CHAT = `kind = 'session' AND origin = 'hook' AND name IS NULL
-    AND NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id = sessions.id AND e.type NOT IN ('session.start', 'session.end'))
+    AND NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id = sessions.id
+      AND e.type NOT IN ('session.start', 'session.end', 'stop', 'notification', 'memory.loaded', 'compact')
+      AND NOT (e.type = 'prompt' AND (e.summary LIKE '/%' OR e.summary LIKE '<%' OR e.summary = '(empty prompt)')))
     AND NOT EXISTS (SELECT 1 FROM sessions c WHERE c.parent_session_id = sessions.id OR c.forked_from = sessions.id)
     AND NOT EXISTS (SELECT 1 FROM checkpoints k WHERE k.session_id = sessions.id)`;
+
+  /** Empty chats (see EMPTY_HOOK_CHAT) that never ended and have been quiet since before `before` (ISO). */
+  quietEmptyChats(before: string): SessionRow[] {
+    return this.db.prepare(`SELECT * FROM sessions WHERE ${Store.EMPTY_HOOK_CHAT} AND status != 'ended' AND last_seen < ?`).all(before) as SessionRow[];
+  }
 
   /**
    * Remove a chat that ended empty (see EMPTY_HOOK_CHAT), so it doesn't sit in the list as "Untitled chat".
