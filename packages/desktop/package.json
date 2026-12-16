@@ -13,7 +13,7 @@
     "icons": "electron scripts/render-icons.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "pnpm run build && electron .",
-    "dist": "pnpm run build && node scripts/dist.mjs --mac dmg --arm64 && node scripts/dist.mjs --mac dmg --x64",
+    "dist": "node scripts/dist.mjs --mac dmg --arm64 && node scripts/dist.mjs --mac dmg --x64",
     "dist:dir": "pnpm run build && node scripts/dist.mjs --mac --dir"
   },
   "dependencies": {
