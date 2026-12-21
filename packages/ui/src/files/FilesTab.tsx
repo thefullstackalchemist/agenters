@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeAgo, type DirEntry, type FileContent, type GitBranch, type GitCommit, type GitCommitDetail, type GitFileState, type GitStatusInfo } from "@agenters/shared";
 import type { Api } from "../api";
 import { MonacoView } from "./MonacoView";
-import { STATE_LABEL, baseName, formatBytes, inFolder, parentsOf, rowState, touches } from "./model";
+import { STATE_LABEL, baseName, formatBytes, gutterMarks, inFolder, parentsOf, rowState, touches } from "./model";
 
 type Mode = "files" | "changes" | "history";
 
 /** What's open on the right: a file now, a file at a commit, or a change to a file. */
 type Open =
   | { kind: "file"; path: string; ref?: string }
+  /** `base`: a commit-ish, "" for nothing (a root commit's parent), or "chat": how the file was when this chat started. */
   | { kind: "diff"; path: string; from?: string; base: string; head?: string; title: string };
 
 /** Kept per chat while the app runs, so switching tabs doesn't lose your place. */
@@ -132,7 +133,7 @@ export function FilesTab({ api, sessionId, tick }: { api: Api; sessionId: string
         {mode === "changes" && <ChangesList files={files} renamed={status?.renamedFrom ?? {}} chat={changedHere} open={open} onOpen={setOpen} />}
         {mode === "history" && <History api={api} sessionId={sessionId} tick={tick} branch={branch} setBranch={setBranch} commit={commit} setCommit={setCommit} open={open} onOpen={setOpen} />}
       </aside>
-      <section className="files-main">{open ? <Viewer api={api} sessionId={sessionId} open={open} tick={tick} state={open.kind === "file" && !open.ref ? files[open.path] : undefined} chat={changedHere.has(open.path)} onShow={setOpen} onReveal={reveal} /> : <Placeholder repo={status?.repo} />}</section>
+      <section className="files-main">{open ? <Viewer api={api} sessionId={sessionId} prefix={status?.prefix ?? ""} open={open} tick={tick} state={open.kind === "file" && !open.ref ? files[open.path] : undefined} chat={changedHere.has(open.path)} onShow={setOpen} onReveal={reveal} /> : <Placeholder repo={status?.repo} />}</section>
     </div>
   );
 }
@@ -333,8 +334,19 @@ function Placeholder({ repo }: { repo?: boolean }) {
 
 const EMPTY: FileContent = { path: "", size: 0, content: "" };
 
+/** How a file looked when this chat started (from the Changes data); undefined if it can't tell. */
+async function chatBefore(api: Api, sessionId: string, repoPath: string): Promise<FileContent | undefined> {
+  const c = await api.changes(sessionId, "chat").catch(() => null);
+  const f = c?.available ? c.files.find((x) => x.path === repoPath) : undefined;
+  if (!f || f.binary || f.tooBig) return undefined;
+  return { path: repoPath, size: 0, content: f.status === "added" ? "" : (f.before ?? "") };
+}
+
+type Base = "chat" | "head";
+const BASE_LABEL: Record<Base, string> = { chat: "Since this chat started", head: "Since last commit" };
+
 /** The right side: a file (now or at a commit) or a diff, with what can't be shown explained. */
-function Viewer({ api, sessionId, open, tick, state, chat, onShow, onReveal }: { api: Api; sessionId: string; open: Open; tick: number; state?: GitFileState; chat: boolean; onShow: (o: Open) => void; onReveal: (p: string) => void }) {
+function Viewer({ api, sessionId, prefix, open, tick, state, chat, onShow, onReveal }: { api: Api; sessionId: string; prefix: string; open: Open; tick: number; state?: GitFileState; chat: boolean; onShow: (o: Open) => void; onReveal: (p: string) => void }) {
   const [a, setA] = useState<FileContent | null>(null);
   const [b, setB] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -346,7 +358,9 @@ function Viewer({ api, sessionId, open, tick, state, chat, onShow, onReveal }: {
     let on = true;
     setError(null);
     const read = (path: string, ref?: string) => (ref === "" ? Promise.resolve({ ...EMPTY, path, missing: true }) : api.explorerFile(sessionId, path, ref));
-    const jobs = open.kind === "file" ? [read(open.path, open.ref)] : [read(open.from ?? open.path, open.base), read(open.path, open.head)];
+    const before = (o: Extract<Open, { kind: "diff" }>) =>
+      o.base === "chat" ? chatBefore(api, sessionId, prefix + o.path).then((f) => f ?? { ...EMPTY, path: o.path, missing: true }) : read(o.from ?? o.path, o.base);
+    const jobs = open.kind === "file" ? [read(open.path, open.ref)] : [before(open), read(open.path, open.head)];
     Promise.all(jobs).then(
       ([x, y]) => on && (open.kind === "file" ? (setA(null), setB(x!)) : (setA(x!), setB(y!))),
       (e: Error) => on && setError(e.message),
@@ -355,9 +369,28 @@ function Viewer({ api, sessionId, open, tick, state, chat, onShow, onReveal }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, sessionId, key, live ? tick : 0]);
 
+  // A file on disk: mark the lines that changed since this chat started, or since the last commit.
+  const bases: Base[] = open.kind === "file" && !open.ref ? [...(chat ? (["chat"] as const) : []), ...(state === "M" || state === "R" ? (["head"] as const) : [])] : [];
+  const [pick, setPick] = useState<Base | null>(null);
+  const base = pick && bases.includes(pick) ? pick : bases[0];
+  const [baseText, setBaseText] = useState<string | undefined>();
+  useEffect(() => {
+    let on = true;
+    setBaseText(undefined);
+    if (!base) return;
+    (base === "chat" ? chatBefore(api, sessionId, prefix + open.path) : api.explorerFile(sessionId, open.path, "HEAD")).then(
+      (f) => on && setBaseText(f && !f.missing && f.content !== undefined ? f.content : undefined),
+      () => {},
+    );
+    return () => void (on = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, sessionId, prefix, key, base, tick]);
+  const marks = useMemo(() => (baseText !== undefined && b?.content !== undefined && open.kind === "file" ? gutterMarks(baseText, b.content) : undefined), [baseText, b, open.kind]);
+  const counts = marks && { add: marks.filter((g) => g.kind === "add").length, mod: marks.filter((g) => g.kind === "mod").length, del: marks.filter((g) => g.kind === "del").length };
+
   const unshowable = (f: FileContent | null) => (f?.binary ? "binary" : f?.tooLarge ? `too large (${formatBytes(f.size)})` : null);
   const why = unshowable(b) ?? unshowable(a);
-  const canDiff = open.kind === "file" && !open.ref && state && state !== "?" && state !== "A";
+
 
   return (
     <div className="viewer">
@@ -382,9 +415,25 @@ function Viewer({ api, sessionId, open, tick, state, chat, onShow, onReveal }: {
           {b && !why && b.content !== undefined && <span className="muted small">{formatBytes(b.size)}</span>}
         </div>
         <div className="viewer-actions">
-          {canDiff && (
-            <button className="ghost small" onClick={() => onShow({ kind: "diff", path: open.path, base: "HEAD", title: "Uncommitted changes" })}>
-              Show changes
+          {bases.length > 1 && (
+            <span className="viewer-base" role="group" aria-label="Mark changes">
+              {bases.map((x) => (
+                <button key={x} className={base === x ? "on" : ""} aria-pressed={base === x} onClick={() => setPick(x)}>
+                  {x === "chat" ? "This chat" : "Last commit"}
+                </button>
+              ))}
+            </span>
+          )}
+          {counts && (counts.add || counts.mod || counts.del) ? (
+            <span className="viewer-counts" title={`${BASE_LABEL[base!]}: lines added, modified and places lines were removed`}>
+              {!!counts.add && <span className="a">+{counts.add}</span>}
+              {!!counts.mod && <span className="m">~{counts.mod}</span>}
+              {!!counts.del && <span className="d">−{counts.del}</span>}
+            </span>
+          ) : null}
+          {base && (
+            <button className="ghost small" onClick={() => onShow({ kind: "diff", path: open.path, base: base === "chat" ? "chat" : "HEAD", title: BASE_LABEL[base] })}>
+              Show diff
             </button>
           )}
           {open.kind === "diff" && (
@@ -411,7 +460,7 @@ function Viewer({ api, sessionId, open, tick, state, chat, onShow, onReveal }: {
         b.missing ? (
           <div className="empty">This file isn't there anymore.</div>
         ) : (
-          <MonacoView path={open.path} text={b.content ?? ""} />
+          <MonacoView path={open.path} text={b.content ?? ""} marks={marks} />
         )
       ) : (
         <MonacoView path={open.path} diff={{ before: a?.content ?? "", after: b.content ?? "" }} sideBySide={split} />

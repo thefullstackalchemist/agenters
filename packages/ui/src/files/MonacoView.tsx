@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type * as Monaco from "virtual:monaco-core";
 import { loadMonaco } from "./monaco";
+import type { GutterMark } from "./model";
 
 type M = typeof Monaco;
 type Editor = Monaco.editor.IStandaloneCodeEditor | Monaco.editor.IStandaloneDiffEditor;
@@ -9,11 +10,11 @@ type Editor = Monaco.editor.IStandaloneCodeEditor | Monaco.editor.IStandaloneDif
  * A read-only Monaco view of one file (`text`), or of a change to it (`diff`: before → after). The language
  * comes from the file name. Reloading the same file keeps your scroll position and cursor.
  */
-export function MonacoView({ path, text, diff, sideBySide = true }: { path: string; text?: string; diff?: { before: string; after: string }; sideBySide?: boolean }) {
+export function MonacoView({ path, text, diff, sideBySide = true, marks }: { path: string; text?: string; diff?: { before: string; after: string }; sideBySide?: boolean; marks?: GutterMark[] }) {
   const host = useRef<HTMLDivElement>(null);
   const [m, setM] = useState<M | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const editor = useRef<{ kind: "code" | "diff"; ed: Editor; path: string } | null>(null);
+  const editor = useRef<{ kind: "code" | "diff"; ed: Editor; path: string; marks?: Monaco.editor.IEditorDecorationsCollection } | null>(null);
   const mode = diff ? "diff" : "code";
 
   useEffect(() => {
@@ -34,6 +35,7 @@ export function MonacoView({ path, text, diff, sideBySide = true }: { path: stri
         ? m.editor.createDiffEditor(host.current, { ...common, originalEditable: false, renderSideBySide: sideBySide, useInlineViewWhenSpaceIsLimited: true, hideUnchangedRegions: { enabled: true }, renderOverviewRuler: true })
         : m.editor.create(host.current, common);
     editor.current = { kind: mode, ed, path: "" };
+    if (mode === "code") (ed as Monaco.editor.IStandaloneCodeEditor).updateOptions({ lineDecorationsWidth: 12 });
     return () => {
       const models = mode === "diff" ? [(ed as Monaco.editor.IStandaloneDiffEditor).getModel()?.original, (ed as Monaco.editor.IStandaloneDiffEditor).getModel()?.modified] : [(ed as Monaco.editor.IStandaloneCodeEditor).getModel()];
       ed.dispose();
@@ -78,6 +80,25 @@ export function MonacoView({ path, text, diff, sideBySide = true }: { path: stri
     if (view) cur.ed.restoreViewState(view as never);
     cur.path = path;
   }, [m, mode, path, text, diff]);
+
+  // Changed lines in the gutter (and the scrollbar), like VS Code's: added, modified, removed-here.
+  useEffect(() => {
+    const cur = editor.current;
+    if (!m || cur?.kind !== "code") return;
+    const ed = cur.ed as Monaco.editor.IStandaloneCodeEditor;
+    const ruler = { add: "#2da44e", mod: "#d4a72c", del: "#cf222e" } as const;
+    const decorations = (marks ?? []).map((g) => ({
+      range: new m.Range(g.line, 1, g.line, 1),
+      options: {
+        isWholeLine: true,
+        className: g.kind === "del" ? undefined : `gl-line gl-${g.kind}`,
+        linesDecorationsClassName: `gl-bar gl-${g.kind}`,
+        overviewRuler: { color: ruler[g.kind], position: m.editor.OverviewRulerLane.Left },
+      },
+    }));
+    if (cur.marks) cur.marks.set(decorations);
+    else cur.marks = ed.createDecorationsCollection(decorations);
+  }, [m, mode, path, text, marks]);
 
   if (failed) return <div className="empty">Couldn't load the code viewer: {failed}</div>;
   return (
