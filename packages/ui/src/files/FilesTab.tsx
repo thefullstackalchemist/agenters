@@ -408,7 +408,7 @@ function Viewer({ api, sessionId, prefix, open, tick, state, chat, onShow, onRev
           {open.kind === "file" && open.ref && <span className="viewer-tag">at {open.ref.slice(0, 8)}</span>}
           {state && <span className={`viewer-tag st`}>{STATE_LABEL[state]}</span>}
           {chat && (
-            <span className="viewer-tag chat">
+            <span className="viewer-tag by-chat">
               <ChatDot /> Changed by this chat
             </span>
           )}
