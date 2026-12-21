@@ -6,6 +6,7 @@ export interface ChatModeInfo {
 }
 
 export type { ConnectionInfo, GitHostKind, GitHostKindInfo, RemoteEvent, RepoRef };
+import type { DirListing, FileContent, GitBranch, GitCommit, GitCommitDetail, GitStatusInfo } from "@agenters/shared";
 import type { AgentAsk, AgentBrand, AgentMcp, AgentShell, ChangesScope, ChatChanges, McpServerSpec, AskReply, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
 export type { AgentBrand, AgentShell, ChatShells, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
 
@@ -301,6 +302,32 @@ export class Api {
     return this.req<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });
   }
   /** Files in the chat's folder matching `q` (for "@" mentions). */
+  /** The Files tab: a chat's folder and its git history. */
+  private ex(id: string, what: string, params: Record<string, string | number | boolean | undefined> = {}) {
+    const qs = Object.entries(params)
+      .filter(([, v]) => v !== undefined && v !== "" && v !== false)
+      .map(([k, v]) => `${k}=${encodeURIComponent(v === true ? "1" : String(v))}`)
+      .join("&");
+    return `/api/sessions/${encodeURIComponent(id)}/explorer/${what}${qs ? `?${qs}` : ""}`;
+  }
+  explorerDir(id: string, path: string) {
+    return this.req<DirListing>(this.ex(id, "dir", { path }));
+  }
+  explorerFile(id: string, path: string, ref?: string) {
+    return this.req<FileContent>(this.ex(id, "file", { path, ref }));
+  }
+  explorerStatus(id: string) {
+    return this.req<GitStatusInfo>(this.ex(id, "status"));
+  }
+  explorerLog(id: string, opts: { ref?: string; all?: boolean; skip?: number; limit?: number; path?: string } = {}) {
+    return this.req<{ commits: GitCommit[] }>(this.ex(id, "log", opts)).then((r) => r.commits);
+  }
+  explorerCommit(id: string, sha: string) {
+    return this.req<GitCommitDetail>(this.ex(id, `commit/${encodeURIComponent(sha)}`));
+  }
+  explorerBranches(id: string) {
+    return this.req<{ branches: GitBranch[] }>(this.ex(id, "branches")).then((r) => r.branches);
+  }
   files(id: string, q: string) {
     return this.req<{ files: string[] }>(`/api/sessions/${encodeURIComponent(id)}/files?q=${encodeURIComponent(q)}`).then((r) => r.files);
   }
