@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeMessages, parseSpecial, toItems, toolSummary } from "../src/chat/model";
+import { answeredQuestions, mergeMessages, parseSpecial, toItems, toolSummary } from "../src/chat/model";
 import { slashItems, filterSlash } from "../src/chat/SlashMenu";
 import { attentionKeys, leadBrand, trackWorking } from "../src/island/logic";
 import type { ChatMessage } from "../src/api";
@@ -85,5 +85,44 @@ describe("island logic", () => {
   it("shows the mark of the agent that needs you", () => {
     expect(leadBrand(state([{ id: "s", activity: "working" }], ["p1"])).id).toBe("b");
     expect(leadBrand(state([{ id: "s", activity: "working" }])).id).toBe("a");
+  });
+});
+
+describe("questions the agent asked", () => {
+  const ask = (questions: unknown[], input: Record<string, unknown> = {}) => ({ type: "tool_use" as const, id: "q1", name: "AskUserQuestion", input: { questions, ...input } });
+  const result = (content: string, isError = false) => ({ type: "tool_result" as const, toolUseId: "q1", content, isError });
+  const opts = (...labels: string[]) => labels.map((label) => ({ label, description: `${label}!` }));
+
+  it("get their own item instead of folding into steps", () => {
+    const msgs: ChatMessage[] = [
+      { id: "a", role: "assistant", blocks: [{ type: "tool_use", id: "r", name: "Read", input: {} }, ask([]), { type: "tool_use", id: "g", name: "Grep", input: {} }] },
+    ] as ChatMessage[];
+    expect(toItems(msgs).map((i) => i.kind)).toEqual(["steps", "ask", "steps"]);
+  });
+
+  it("pair each question with what you picked, quotes and all", () => {
+    const q1 = 'When you write "@bot …" in a group, what may it use?';
+    const q2 = "Which areas?";
+    const t = ask([
+      { question: q1, header: "Group", options: opts("Safe", "Full") },
+      { question: q2, multiSelect: true, options: opts("UI", "Daemon", "Docs") },
+    ]);
+    const r = result(`Your questions have been answered: "${q1}"="Full", "${q2}"="UI, Docs". You can now continue with these answers in mind.`);
+    const [a, b] = answeredQuestions(t, r);
+    expect(a).toMatchObject({ header: "Group", chosen: ["Full"], other: undefined });
+    expect(b).toMatchObject({ multiSelect: true, chosen: ["UI", "Docs"], other: undefined });
+  });
+
+  it("keep a typed answer, and an option list's answer from the input", () => {
+    const q = "Which one?";
+    const typed = answeredQuestions(ask([{ question: q, options: opts("A", "B") }]), result(`The user answered: "${q}"="neither, do it "my" way". You can now continue.`));
+    expect(typed[0]).toMatchObject({ chosen: [], other: 'neither, do it "my" way' });
+    const fromInput = answeredQuestions(ask([{ question: q, options: opts("A", "B") }], { answers: { [q]: "B" } }));
+    expect(fromInput[0].chosen).toEqual(["B"]);
+  });
+
+  it("show nothing chosen when you skipped", () => {
+    const [a] = answeredQuestions(ask([{ question: "Q?", options: opts("A") }]), result("The user skipped the question in Agenters.", true));
+    expect(a.chosen).toEqual([]);
   });
 });
