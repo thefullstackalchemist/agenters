@@ -2,10 +2,13 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Store, type AgentAdapter, type AgentersConfig, type ChatRun, type ChatStartOptions } from "@agenters/core";
 import { createDaemon, projectDirFor, type Daemon } from "../src/server.js";
 import { VariantService } from "../src/variants.js";
+
+// Every test here copies real project folders: slow when the whole suite runs at once (it flaked at 5s).
+vi.setConfig({ testTimeout: 20_000 });
 
 const auth = { authorization: "Bearer t", "content-type": "application/json" };
 const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...a], { cwd, encoding: "utf8" }).trim();
@@ -51,8 +54,9 @@ describe("variants", { timeout: 20_000 }, () => { // real git clones: slow when 
       const r = await fetch(base + p, { method, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) });
       return { status: r.status, body: await r.json() };
     };
+    // Up to 15s: copies are made in the background and are slow when the whole suite runs at once.
     const until = async <T>(get: () => Promise<T>, ok: (v: T) => boolean): Promise<T> => {
-      for (let i = 0; i < 200; i++) {
+      for (let i = 0; i < 600; i++) {
         const v = await get();
         if (ok(v)) return v;
         await new Promise((r) => setTimeout(r, 25));
@@ -108,7 +112,7 @@ describe("variants", { timeout: 20_000 }, () => { // real git clones: slow when 
     // (Converge released any idle run in the old copy, so this starts a new one rather than reaching it.)
     store.upsertHistorySession({ id: "fake:s2", agent: "fake", externalId: "s2", cwd: v.path, projectDir: project, startedAt: new Date().toISOString(), lastSeen: new Date().toISOString() });
     expect((await call("POST", "/api/chat", { sessionId: "fake:s2", text: "also add tests" })).status).toBe(200);
-    const again = (await call("GET", `/api/variants/${v.id}`)).body;
+    const again = await until(async () => (await call("GET", `/api/variants/${v.id}`)).body, (x) => x.status === "active");
     expect(again).toMatchObject({ status: "active", branch: "fix/login" });
     expect(fs.existsSync(again.path)).toBe(true);
     expect(f.starts[0]).toMatchObject({ cwd: again.path, resumeSessionId: "s2" });
