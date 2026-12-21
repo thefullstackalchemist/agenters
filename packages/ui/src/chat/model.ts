@@ -46,7 +46,63 @@ export function resultsById(messages: ChatMessage[]): Map<string, ToolResult> {
 export type Item =
   | { kind: "msg"; m: ChatMessage }
   | { kind: "text"; key: string; text: string }
-  | { kind: "steps"; key: string; tools: ToolUse[]; thinking: string[] };
+  | { kind: "steps"; key: string; tools: ToolUse[]; thinking: string[] }
+  /** Questions the agent asked you (Claude's AskUserQuestion), shown on their own with your answers. */
+  | { kind: "ask"; key: string; tool: ToolUse };
+
+/** Tool calls that ask you something: kept out of "N steps" so the question and your answer stay visible. */
+export const ASK_TOOLS = new Set(["AskUserQuestion"]);
+
+export interface AnsweredQuestion {
+  header?: string;
+  question: string;
+  options: { label: string; description?: string }[];
+  multiSelect: boolean;
+  /** Labels you picked (from the options). */
+  chosen: string[];
+  /** What you typed instead (an answer that isn't one of the options). */
+  other?: string;
+}
+
+/**
+ * The questions of an AskUserQuestion call and your answers. Answers come from the call's input when Agenters
+ * sent them there, else from Claude's result text: `… "<question>"="<answer>", "<question>"="<answer>". …`
+ * (multi-select answers are joined with ", "). Questions can contain quotes, so each is found by its full text.
+ */
+export function answeredQuestions(t: ToolUse, result?: ToolResult): AnsweredQuestion[] {
+  const raw = Array.isArray(t.input?.questions) ? (t.input.questions as Record<string, unknown>[]) : [];
+  const qs = raw.filter((q) => typeof q.question === "string");
+  const given = (t.input?.answers ?? {}) as Record<string, unknown>;
+  const text = result && !result.isError ? result.content : "";
+  // Where each `"<question>"="` marker starts and ends in the result text (-1: not there).
+  const marks = qs.map((q) => {
+    const m = `"${q.question as string}"="`;
+    const at = text.indexOf(m);
+    return { at, from: at < 0 ? -1 : at + m.length };
+  });
+  return qs.map((q, n) => {
+    const question = q.question as string;
+    const options = (Array.isArray(q.options) ? q.options : [])
+      .filter((o): o is { label: string; description?: string } => typeof o?.label === "string")
+      .map((o) => ({ label: o.label, description: typeof o.description === "string" ? o.description : undefined }));
+    let answer = typeof given[question] === "string" ? (given[question] as string) : undefined;
+    const { from } = marks[n];
+    if (answer === undefined && from >= 0) {
+      // Up to the next question's marker, or the end; then drop the closing quote and Claude's sign-off.
+      const next = Math.min(...marks.map((m) => m.at).filter((a) => a > from), text.length);
+      answer = text
+        .slice(from, next)
+        .replace(/\s*You can now continue[\s\S]*$/, "")
+        .replace(/"[.,]?\s*$/, "");
+    }
+    const multiSelect = q.multiSelect === true;
+    const labels = new Set(options.map((o) => o.label));
+    const parts = answer === undefined ? [] : labels.has(answer) || !multiSelect ? [answer] : answer.split(", ");
+    const chosen = parts.filter((p) => labels.has(p));
+    const rest = parts.filter((p) => !labels.has(p)).join(", ").trim();
+    return { header: typeof q.header === "string" ? q.header : undefined, question, options, multiSelect, chosen, other: rest || undefined };
+  });
+}
 
 export function toItems(messages: ChatMessage[]): Item[] {
   const out: Item[] = [];
@@ -68,6 +124,9 @@ export function toItems(messages: ChatMessage[]): Item[] {
         if (!b.text.trim()) return;
         flush();
         out.push({ kind: "text", key: `${m.id}:${i}`, text: b.text });
+      } else if (b.type === "tool_use" && ASK_TOOLS.has(b.name)) {
+        flush();
+        out.push({ kind: "ask", key: `${m.id}:${i}`, tool: b });
       } else if (b.type === "tool_use" || b.type === "thinking") {
         group ??= { kind: "steps", key: `${m.id}:${i}`, tools: [], thinking: [] };
         if (b.type === "tool_use") group.tools.push(b);

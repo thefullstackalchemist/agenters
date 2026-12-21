@@ -5,6 +5,7 @@ import { useAgents } from "../agents";
 import { Composer, setDraft } from "../chat/Composer";
 import { Message } from "../chat/Message";
 import { Steps } from "../chat/Steps";
+import { Answered } from "../chat/Answered";
 import { Working } from "../chat/Working";
 import { resultsById, toItems } from "../chat/model";
 import { shortPath, timeAgo } from "../format";
@@ -187,6 +188,8 @@ export function ScoutView({ api, id, conversation }: { api: Api; id: string; con
                 <div key={it.key} className="msg assistant">
                   <Markdown text={it.text} />
                 </div>
+              ) : it.kind === "ask" ? (
+                <Answered key={it.key} tool={it.tool} result={results.get(it.tool.id)} live={busy && n === items.length - 1} />
               ) : (
                 <Steps key={it.key} tools={it.tools} thinking={it.thinking} results={results} live={busy && n === items.length - 1} />
               ),

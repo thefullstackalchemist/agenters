@@ -1,6 +1,6 @@
 import http from "node:http";
 import path from "node:path";
-import { agentersPaths, platform, sessionActivity, type AgentAdapter, type AgentersConfig, type SecretStore, type SessionRow, type Store } from "@agenters/core";
+import { agentersPaths, platform, sessionActivity, STALE_AFTER_MS, type AgentAdapter, type AgentersConfig, type SecretStore, type SessionRow, type Store } from "@agenters/core";
 import { Approvals } from "./approvals.js";
 import { ChatManager } from "./chats.js";
 import type { DaemonContext, DecoratedSession } from "./context.js";
@@ -145,6 +145,11 @@ export function createDaemon(opts: DaemonOptions) {
     syncHistory: () => {
       const n = syncHistory(adapters, store, log);
       if (n) broadcast("sessions", { imported: n });
+      // Empty chats left behind without an end (a /resume'd or abandoned session): gone once quiet half an hour.
+      const quiet = store
+        .quietEmptyChats(new Date(Date.now() - STALE_AFTER_MS).toISOString())
+        .filter((s) => !base.live.forSession(s) && !base.chats.status(s.id).active && store.dropIfEmpty(s.id));
+      if (quiet.length) broadcast("sessions", { deleted: quiet.map((s) => s.id) });
       return n;
     },
   };
