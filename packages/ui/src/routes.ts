@@ -3,7 +3,7 @@ import { ASSISTANT_ID } from "@agenters/shared";
 import { parseScoutRoute, type ScoutRoute } from "./scouts/routes";
 
 /** The tabs of a chat's page; part of its address (#/s/<id>/<tab>), so a reload keeps you on the same one. */
-export const SESSION_TABS = ["chat", "changes", "timeline", "context"] as const;
+export const SESSION_TABS = ["chat", "changes", "files", "timeline", "context"] as const;
 export type SessionTab = (typeof SESSION_TABS)[number];
 
 export type Route =

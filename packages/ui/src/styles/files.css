@@ -1,0 +1,92 @@
+/* The Files tab (files/FilesTab.tsx): tree on the left, Monaco on the right. */
+.files { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); }
+.files-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--bg); }
+.files-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+
+.files-modes { display: flex; gap: 0.25rem; padding: 0.5rem; border-bottom: 1px solid var(--border); }
+.files-modes button { flex: 1; padding: 0.3125rem 0.5rem; border-radius: 0.5rem; border: 0; background: none; font-size: 0.75rem; font-weight: 700; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; }
+.files-modes button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.files-modes button.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.files-modes button:disabled { opacity: 0.4; cursor: default; }
+.files-count { min-width: 1.125rem; padding: 0 0.3125rem; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 0.6875rem; }
+
+.files-branch { display: flex; align-items: center; gap: 0.375rem; padding: 0.375rem 0.75rem; font-size: 0.75rem; color: var(--muted); border-bottom: 1px solid var(--border); font-family: var(--mono); }
+.files-branch-name { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+.files-filter { margin: 0.5rem; padding: 0.375rem 0.625rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 0.8125rem; }
+.files-tree { flex: 1; min-height: 0; overflow: auto; padding: 0 0.25rem 0.75rem; }
+.files-pad { padding: 1rem 0.75rem; }
+.files-more { margin: 0.5rem auto; display: block; }
+
+.tree-row { width: 100%; display: flex; align-items: center; gap: 0.375rem; padding: 0.1875rem 0.5rem; border: 0; border-radius: 0.375rem; background: none; color: var(--text); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; min-width: 0; }
+.tree-row:hover:not(:disabled) { background: var(--surface-2); }
+.tree-row.sel { background: var(--accent-soft); }
+.tree-row:disabled { cursor: default; }
+.tree-row.ignored { opacity: 0.5; }
+.tree-row.dir .tree-name { font-weight: 600; }
+.tree-chev { width: 0.75rem; flex: none; color: var(--muted); font-size: 0.6875rem; }
+.tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tree-dir { margin-left: 0.25rem; color: var(--muted); font-size: 0.6875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; direction: rtl; text-align: left; }
+.tree-loading { color: var(--muted); font-size: 0.75rem; padding: 0.125rem 0; }
+.tree-row.st-m .tree-name, .tree-row.st-r .tree-name { color: var(--amber); }
+.tree-row.st-a .tree-name, .tree-row.st-u .tree-name { color: var(--green); }
+.tree-row.st-d .tree-name { color: var(--red); text-decoration: line-through; }
+.tree-row.st-c .tree-name { color: var(--red); font-weight: 700; }
+
+.git-mark { margin-left: auto; flex: none; font-family: var(--mono); font-size: 0.6875rem; font-weight: 700; width: 1rem; text-align: center; }
+.git-mark.s-m, .git-mark.s-r { color: var(--amber); }
+.git-mark.s-a, .git-mark.s-u { color: var(--green); }
+.git-mark.s-d, .git-mark.s-c { color: var(--red); }
+.git-mark.s-dot { color: var(--amber); }
+.tree-row .chat-dot + .git-mark { margin-left: 0.25rem; }
+.chat-dot { margin-left: auto; flex: none; width: 0.4375rem; height: 0.4375rem; border-radius: 50%; background: var(--agent-color, var(--accent)); }
+
+
+/* History */
+.commit { border-radius: 0.5rem; }
+.commit.open { background: var(--surface); box-shadow: 0 0 0 1px var(--border); margin: 0.25rem 0; }
+.commit-row { width: 100%; display: grid; gap: 0.125rem; padding: 0.375rem 0.5rem; border: 0; border-radius: 0.5rem; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.commit-row:hover { background: var(--surface-2); }
+.commit-subject { font-size: 0.8125rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-meta { font-size: 0.6875rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.commit-meta code { font-family: var(--mono); }
+.commit-ref { padding: 0 0.375rem; border-radius: 99px; border: 1px solid var(--border); font-size: 0.625rem; font-weight: 700; }
+.commit-ref.head { border-color: var(--accent); color: var(--accent); }
+.commit-ref.tag { border-color: var(--violet); color: var(--violet); }
+.commit-files { padding: 0 0.25rem 0.375rem; }
+.commit-body { margin: 0 0.5rem 0.375rem; font-size: 0.75rem; color: var(--muted); white-space: pre-wrap; }
+
+/* Viewer */
+.viewer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.viewer-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0.5rem 0.875rem; border-bottom: 1px solid var(--border); }
+.viewer-path { font-family: var(--mono); font-size: 0.8125rem; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-path .leaf { color: var(--text); font-weight: 700; }
+.viewer-path .sep { margin: 0 0.125rem; opacity: 0.6; }
+.viewer-tags { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; }
+.viewer-tag { padding: 0.0625rem 0.5rem; border-radius: 99px; background: var(--surface-2); font-size: 0.6875rem; font-weight: 700; color: var(--muted); }
+.viewer-actions { margin-left: auto; display: flex; gap: 0.375rem; }
+.monaco-wrap { position: relative; flex: 1; min-height: 0; }
+.monaco-host { position: absolute; inset: 0; }
+.monaco-loading { position: absolute; inset: 0; display: grid; place-items: center; }
+.files-placeholder { margin: auto; max-width: 24rem; text-align: center; padding: 2rem; }
+
+@media (max-width: 52rem) {
+  .files { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(10rem, 38%) minmax(0, 1fr); }
+  .files-side { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+
+/* Changed lines in the file view (MonacoView marks): gutter bar + a light wash, like VS Code. */
+.monaco-editor .gl-bar.gl-add { border-left: 3px solid #2da44e; margin-left: 4px; }
+.monaco-editor .gl-bar.gl-mod { border-left: 3px solid #d4a72c; margin-left: 4px; }
+.monaco-editor .gl-bar.gl-del::before { content: ""; position: absolute; left: 3px; bottom: -4px; border: 4px solid transparent; border-left: 6px solid #cf222e; }
+.monaco-editor .gl-line.gl-add { background: rgba(45, 164, 78, 0.1); }
+.monaco-editor .gl-line.gl-mod { background: rgba(212, 167, 44, 0.1); }
+.viewer-tag { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
+.viewer-tag .chat-dot { margin: 0; }
+.viewer-base { display: inline-flex; border: 1px solid var(--border); border-radius: 99px; overflow: hidden; }
+.viewer-base button { border: 0; background: none; padding: 0.0625rem 0.5rem; font: inherit; font-size: 0.6875rem; font-weight: 700; color: var(--muted); cursor: pointer; }
+.viewer-base button.on { background: var(--accent-soft); color: var(--accent); }
+.viewer-counts { font-family: var(--mono); font-size: 0.6875rem; display: inline-flex; gap: 0.375rem; }
+.viewer-counts .a { color: var(--green); }
+.viewer-counts .m { color: var(--amber); }
+.viewer-counts .d { color: var(--red); }

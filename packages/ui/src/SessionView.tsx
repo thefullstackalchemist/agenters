@@ -8,10 +8,11 @@ import { ChatView } from "./chat/ChatView";
 import { ChangesView } from "./ChangesView";
 import { ContextView } from "./ContextView";
 import { ProjectPill } from "./ProjectPill";
+import { FilesTab } from "./files/FilesTab";
 import { go, type SessionTab as Tab } from "./routes";
 import { useVariantFor, VariantBar } from "./Variants";
 
-const TAB_LABEL: Record<Tab, string> = { chat: "Chat", changes: "Changes", timeline: "Timeline", context: "Context" };
+const TAB_LABEL: Record<Tab, string> = { chat: "Chat", changes: "Changes", files: "Files", timeline: "Timeline", context: "Context" };
 
 /** A chat's page: header, then its tabs (Chat | Changes | Timeline | Context). The tab is part of the address. */
 export function SessionView({ api, id, tab = "chat", tick, onChanged }: { api: Api; id: string; tab?: Tab; tick: number; onChanged: () => void }) {
@@ -38,7 +39,7 @@ export function SessionView({ api, id, tab = "chat", tick, onChanged }: { api: A
   if (!detail) return <div className="empty">Loading…</div>;
 
   const s = detail.session;
-  const tabs: Tab[] = s.kind === "session" ? ["chat", "changes", "timeline", "context"] : ["timeline", "context"];
+  const tabs: Tab[] = s.kind === "session" ? ["chat", "changes", ...(s.cwd ? (["files"] as const) : []), "timeline", "context"] : ["timeline", "context"];
   const active = tabs.includes(tab) ? tab : tabs[0]!;
 
   return (
@@ -124,9 +125,10 @@ export function SessionView({ api, id, tab = "chat", tick, onChanged }: { api: A
         </nav>
       </header>
 
-      <div className={`tab-body ${active === "chat" ? "is-chat" : ""}`}>
+      <div className={`tab-body ${active === "chat" || active === "files" ? "is-chat" : ""}`}>
         {active === "chat" && <ChatView api={api} session={s} onSessionChange={onSessionChange} />}
         {active === "changes" && <ChangesView api={api} sessionId={s.id} tick={tick} busy={s.chat?.busy} />}
+        {active === "files" && <FilesTab api={api} sessionId={s.id} tick={tick} />}
         {active === "timeline" && <TimelineTab api={api} detail={detail} tick={tick} />}
         {active === "context" && <ContextView api={api} sessionId={s.id} tick={tick} />}
       </div>
