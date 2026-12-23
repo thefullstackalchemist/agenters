@@ -8,7 +8,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { ChatBlock, ChatMessage, HistorySession } from "@agenters/core";
+import type { ChatAttachment, ChatBlock, ChatMessage, HistorySession, ImageRef } from "@agenters/core";
 import { toStoredPath } from "@agenters/core";
 import { claudeConfigDir } from "./paths.js";
 import { AGENT_ID, isCommandRecord } from "./normalize.js";
@@ -151,11 +151,30 @@ function textOf(content: unknown): string {
   return "";
 }
 
-/** Convert one API-style message ({role, content}) into ChatBlocks. Shared with the live chat stream. */
-export function toBlocks(content: unknown): ChatBlock[] {
+type RawImage = { type?: string; source?: { type?: string; media_type?: string; data?: string } };
+
+/** The images of one message's content, in order: attached ones and those inside tool results. */
+function imagesIn(content: unknown): RawImage[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((c: Record<string, unknown>) =>
+    c?.type === "image" ? [c as RawImage] : c?.type === "tool_result" && Array.isArray(c.content) ? (c.content as RawImage[]).filter((x) => x?.type === "image") : [],
+  );
+}
+
+/**
+ * Convert one API-style message ({role, content}) into ChatBlocks. Shared with the live chat stream.
+ * With the transcript line's uuid, images get a `ref` ("<uuid>/<n>") that readClaudeImage resolves.
+ */
+export function toBlocks(content: unknown, uuid?: string): ChatBlock[] {
   if (typeof content === "string") return content ? [{ type: "text", text: content }] : [];
   if (!Array.isArray(content)) return [];
   const blocks: ChatBlock[] = [];
+  let n = 0;
+  const ref = (img: RawImage): ImageRef | undefined => {
+    const r = uuid ? `${uuid}/${n}` : undefined;
+    n++;
+    return r ? { ref: r, mediaType: img.source?.media_type } : undefined;
+  };
   for (const raw of content) {
     const c = raw as Record<string, unknown>;
     switch (c?.type) {
@@ -168,15 +187,41 @@ export function toBlocks(content: unknown): ChatBlock[] {
       case "tool_use":
         blocks.push({ type: "tool_use", id: String(c.id ?? ""), name: String(c.name ?? "tool"), input: c.input ?? {} });
         break;
-      case "tool_result":
-        blocks.push({ type: "tool_result", toolUseId: String(c.tool_use_id ?? ""), content: textOf(c.content), isError: c.is_error === true });
+      case "tool_result": {
+        const images = imagesIn([c]).flatMap((i) => ref(i) ?? []);
+        blocks.push({ type: "tool_result", toolUseId: String(c.tool_use_id ?? ""), content: textOf(c.content), isError: c.is_error === true, ...(images.length ? { images } : {}) });
         break;
+      }
       case "image":
-        blocks.push({ type: "image", mediaType: (c.source as { media_type?: string } | undefined)?.media_type });
+        blocks.push({ type: "image", mediaType: (c.source as { media_type?: string } | undefined)?.media_type, ...ref(c as RawImage) });
         break;
     }
   }
   return blocks;
+}
+
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+/** The bytes behind an image `ref` from toBlocks, read back from the transcript. */
+export function readClaudeImage(externalSessionId: string, ref: string, root = projectsDir()): ChatAttachment | undefined {
+  const m = /^([A-Za-z0-9-]+)\/(\d+)$/.exec(ref);
+  const file = m && findTranscript(externalSessionId, root);
+  if (!m || !file) return undefined;
+  const needle = `"uuid":"${m[1]}"`;
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line.includes(needle)) continue;
+    let o: Record<string, unknown>;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (o.uuid !== m[1]) continue;
+    const src = imagesIn((o.message as { content?: unknown } | undefined)?.content)[Number(m[2])]?.source;
+    if (src?.type !== "base64" || !src.data || !IMAGE_TYPES.has(src.media_type ?? "")) return undefined;
+    return { mediaType: src.media_type as ChatAttachment["mediaType"], data: src.data };
+  }
+  return undefined;
 }
 
 /** Strip Claude Code's internal wrappers from user text (command / caveat tags). */
@@ -221,7 +266,7 @@ export function readClaudeTranscript(externalSessionId: string, root = projectsD
     if (o.isMeta === true) continue;
     const msg = o.message as { role?: string; content?: unknown; id?: string; model?: string } | undefined;
     if (!msg) continue;
-    let blocks = toBlocks(msg.content);
+    let blocks = toBlocks(msg.content, typeof o.uuid === "string" ? o.uuid : undefined);
     if (o.type === "user") blocks = cleanUserText(blocks);
     if (!blocks.length) continue;
     out.push({

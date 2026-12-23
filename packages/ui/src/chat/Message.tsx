@@ -5,11 +5,12 @@ import { clock } from "../format";
 import { parseSpecial, type Special, type ToolResult } from "./model";
 import { Thinking, ToolCard } from "./Steps";
 import { splitShellContext } from "./ChatExtras";
+import { ImageStrip } from "./Images";
 
 export function Message({ m, results }: { m: ChatMessage; results: Map<string, ToolResult> }) {
   if (m.role === "user") {
     const texts = m.blocks.filter((b) => b.type === "text") as { text: string }[];
-    const imgs = m.blocks.filter((b) => b.type === "image") as { src?: string }[];
+    const imgs = m.blocks.filter((b) => b.type === "image") as { src?: string; ref?: string; mediaType?: string }[];
     if (!texts.length && !imgs.length) return null; // tool results render inside their tool card
     const joined = texts.map((t) => t.text).join("\n");
     const special = !imgs.length ? parseSpecial(joined) : null;
@@ -30,7 +31,8 @@ export function Message({ m, results }: { m: ChatMessage; results: Map<string, T
       <div className="msg user">
         {imgs.length > 0 && (
           <div className="msg-images">
-            {imgs.map((im, i) => (im.src ? <img key={i} src={im.src} alt="attached" /> : <span key={i} className="img-chip">🖼 image</span>))}
+            {imgs.map((im, i) => (im.src ? <img key={i} src={im.src} alt="attached" /> : !im.ref ? <span key={i} className="img-chip">🖼 image</span> : null))}
+            <ImageStrip images={imgs.flatMap((im) => (!im.src && im.ref ? [{ ref: im.ref, mediaType: im.mediaType }] : []))} />
           </div>
         )}
         {texts.length > 0 && <UserText text={words} />}

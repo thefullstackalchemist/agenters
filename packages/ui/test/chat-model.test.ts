@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answeredQuestions, mergeMessages, parseSpecial, toItems, toolSummary } from "../src/chat/model";
+import { answeredQuestions, mergeMessages, parseSpecial, stepsSentence, toolLabel, toItems, toolSummary } from "../src/chat/model";
 import { slashItems, filterSlash } from "../src/chat/SlashMenu";
 import { attentionKeys, leadBrand, trackWorking } from "../src/island/logic";
 import type { ChatMessage } from "../src/api";
@@ -124,5 +124,22 @@ describe("questions the agent asked", () => {
   it("show nothing chosen when you skipped", () => {
     const [a] = answeredQuestions(ask([{ question: "Q?", options: opts("A") }]), result("The user skipped the question in Agenters.", true));
     expect(a.chosen).toEqual([]);
+  });
+});
+
+describe("stepsSentence", () => {
+  it("reads like Claude Code's folded tool calls, in order of first use", () => {
+    expect(stepsSentence([tool("1", "Read", { file_path: "/a" }), tool("2", "mcp__weft__weftcut"), tool("3", "Bash")])).toBe("Read 1 file, called weftcut, ran 1 shell command");
+    expect(stepsSentence(Array.from({ length: 15 }, (_, i) => tool(String(i), "mcp__weft__weftcut")))).toBe("Called weftcut 15 times");
+  });
+  it("names MCP tools by tool and server", () => {
+    expect(toolLabel("mcp__weft__weftcut")).toBe("weftcut (weft)");
+    expect(toolLabel("Bash")).toBe("Bash");
+  });
+  it("counts distinct files and merges related tools", () => {
+    expect(stepsSentence([tool("1", "Read", { file_path: "/a" }), tool("2", "Read", { file_path: "/a" }), tool("3", "Read", { file_path: "/b" }), tool("4", "Grep"), tool("5", "Glob"), tool("6", "Edit", { file_path: "/a" }), tool("7", "MultiEdit", { file_path: "/b" })])).toBe(
+      "Read 2 files, searched for 2 patterns, edited 2 files",
+    );
+    expect(stepsSentence([tool("1", "TodoWrite"), tool("2", "Skill", { skill: "pdf" }), tool("3", "WebSearch"), tool("4", "Task")])).toBe("Updated the todo list, used the pdf skill, searched the web, ran 1 agent");
   });
 });

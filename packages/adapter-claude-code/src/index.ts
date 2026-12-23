@@ -7,7 +7,7 @@ import { CLAUDE_HOOK_EVENTS } from "./events.js";
 import { addAgentersHooks, hasAgentersHooks, removeAgentersHooks } from "./settings.js";
 import { AGENT_ID, normalizeClaudeEvent } from "./normalize.js";
 import { collectClaudeAccess } from "./access.js";
-import { listHistorySessions, readClaudeTranscript } from "./history.js";
+import { listHistorySessions, readClaudeImage, readClaudeTranscript } from "./history.js";
 import { listLiveClaude, stopLiveClaude } from "./live.js";
 import { CLAUDE_MODES, claudeAsk, claudeChat } from "./chat.js";
 import { claudeContext } from "./context.js";
@@ -119,7 +119,7 @@ export const claudeCodeAdapter: AgentAdapter = {
   brand: CLAUDE_BRAND,
   hooks: claudeHooks,
   access: { collect: (ctx) => collectClaudeAccess(ctx) },
-  history: { listSessions: () => listHistorySessions(), readTranscript: (id) => readClaudeTranscript(id) },
+  history: { listSessions: () => listHistorySessions(), readTranscript: (id) => readClaudeTranscript(id), readImage: (id, ref) => readClaudeImage(id, ref) },
   live: { listLive: () => listLiveClaude(), stop: (pid, t) => stopLiveClaude(pid, t) },
   chat: { ...claudeChat, commands: CLAUDE_COMMANDS, modes: CLAUDE_MODES },
   context: claudeContext,

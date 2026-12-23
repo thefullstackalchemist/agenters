@@ -334,7 +334,7 @@ class ClaudeChatRun implements ChatRun {
       case "assistant":
       case "user": {
         const msg = o.message as { content?: unknown; model?: string; usage?: Record<string, number> } | undefined;
-        const blocks = toBlocks(msg?.content);
+        const blocks = toBlocks(msg?.content, typeof o.uuid === "string" ? o.uuid : undefined);
         // "<synthetic>": a local command's reply (/context, /cost), not a model call: no usage to read.
         if (o.type === "assistant" && !o.parent_tool_use_id && msg?.model !== "<synthetic>") {
           const u = msg?.usage;

@@ -57,6 +57,8 @@ export interface HistoryCapability {
   listSessions(): HistorySession[];
   /** Full conversation of one session in the shared ChatMessage format. */
   readTranscript(externalSessionId: string): ChatMessage[] | undefined;
+  /** The bytes of an image the transcript refers to (an ImageRef's `ref`). */
+  readImage?(externalSessionId: string, ref: string): ChatAttachment | undefined;
 }
 
 export interface LiveCapability {

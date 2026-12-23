@@ -89,8 +89,14 @@ export type ChatBlock =
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean }
-  | { type: "image"; mediaType?: string; src?: string };
+  | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean; images?: ImageRef[] }
+  | { type: "image"; mediaType?: string; src?: string; ref?: string };
+
+/** An image in a transcript; its bytes load on demand (Api.image). */
+export interface ImageRef {
+  mediaType?: string;
+  ref: string;
+}
 
 export interface ChatMessage {
   id: string;
@@ -240,6 +246,22 @@ export class Api {
       throw new ApiError(String(body.error ?? `HTTP ${r.status}`), r.status, body);
     }
     return r.json() as Promise<T>;
+  }
+
+  private images = new Map<string, Promise<string>>();
+  /** A transcript image as an object URL (cached: the bytes of a ref never change). */
+  image(sessionId: string, ref: string): Promise<string> {
+    const key = `${sessionId}|${ref}`;
+    let p = this.images.get(key);
+    if (!p) {
+      p = fetch(`/api/sessions/${encodeURIComponent(sessionId)}/image?ref=${encodeURIComponent(ref)}`, { headers: { authorization: `Bearer ${this.token}` } }).then(async (r) => {
+        if (!r.ok) throw new ApiError(`HTTP ${r.status}`, r.status, {});
+        return URL.createObjectURL(await r.blob());
+      });
+      p.catch(() => this.images.delete(key));
+      this.images.set(key, p);
+    }
+    return p;
   }
 
   private listeners = new Set<(type: string, data: unknown) => void>();

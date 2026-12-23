@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DiffView, changesFromToolUse, diffStats } from "../diff";
-import { toolSummary, type ToolResult, type ToolUse } from "./model";
+import { stepsSentence, toolLabel, toolSummary, type ToolResult, type ToolUse } from "./model";
+import { ImageStrip } from "./Images";
 
 /** "+12 −3" totals for tool calls that edit files. */
 function editStats(tools: ToolUse[]) {
@@ -22,44 +23,37 @@ function EditStats({ add, del }: { add: number; del: number }) {
   );
 }
 
-/** Folded tool calls: "N steps" with tool names, failures and edit stats; expands to the tool cards. */
+/** Folded tool calls as one sentence ("Read 2 files, ran 1 shell command"), with failures, edit stats and any images the tools returned; expands to the tool cards. */
 export function Steps({ tools, thinking, results, live }: { tools: ToolUse[]; thinking: string[]; results: Map<string, ToolResult>; live: boolean }) {
   const [open, setOpen] = useState(false);
   if (!tools.length) return <>{thinking.map((t, i) => <Thinking key={i} text={t} />)}</>;
-  const counts = new Map<string, number>();
-  for (const t of tools) counts.set(t.name, (counts.get(t.name) ?? 0) + 1);
-  const names = [...counts].sort((a, b) => b[1] - a[1]);
   const failed = tools.filter((t) => results.get(t.id)?.isError).length;
   const pending = tools.filter((t) => !results.has(t.id));
   const stats = editStats(tools);
   const running = live && pending.length > 0;
   const current = running ? pending[pending.length - 1] : undefined;
   const state = running ? "running" : failed ? "error" : "ok";
+  // What the tools showed (screenshots, rendered frames): visible without opening the steps, as in Claude Code.
+  const images = tools.flatMap((t) => results.get(t.id)?.images ?? []);
   return (
     <div className={`steps ${state} ${open ? "open" : ""}`}>
       <button className="steps-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="chev">{open ? "▾" : "▸"}</span>
         <span className={`tool-state ${state}`} aria-hidden="true" />
-        <span className="steps-count">
-          {tools.length} {tools.length === 1 ? "step" : "steps"}
-        </span>
-        <span className="steps-names">
-          {names.slice(0, 4).map(([n, c]) => (
-            <span key={n} className="steps-name">
-              {n}
-              {c > 1 && <span className="steps-x">×{c}</span>}
-            </span>
-          ))}
-          {names.length > 4 && <span className="steps-x">+{names.length - 4} more</span>}
+        <span className="steps-sentence" title={`${tools.length} ${tools.length === 1 ? "step" : "steps"}`}>
+          {stepsSentence(tools)
+            .split(/(\d+)/)
+            .map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p))}
         </span>
         {failed > 0 && <span className="steps-failed">{failed} failed</span>}
         {(stats.add > 0 || stats.del > 0) && <EditStats {...stats} />}
       </button>
       {current && !open && (
         <div className="steps-now">
-          <span className="tool-name">{current.name}</span> <span className="tool-summary">{toolSummary(current)}</span>
+          <span className="tool-name">{toolLabel(current.name)}</span> <span className="tool-summary">{toolSummary(current)}</span>
         </div>
       )}
+      {!open && images.length > 0 && <ImageStrip images={images} className="steps-images" />}
       {open && (
         <div className="steps-body">
           {thinking.map((t, i) => (
@@ -95,7 +89,7 @@ export function ToolCard({ t, result }: { t: ToolUse; result?: ToolResult }) {
     <div className={`tool ${state}`}>
       <button className="tool-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={`tool-state ${state}`} aria-label={state} />
-        <span className="tool-name">{t.name}</span>
+        <span className="tool-name">{toolLabel(t.name)}</span>
         <span className="tool-summary">{toolSummary(t)}</span>
         {changes.length > 0 && <EditStats {...editStats([t])} />}
         <span className="chev">{open ? "▾" : "▸"}</span>
@@ -110,6 +104,7 @@ export function ToolCard({ t, result }: { t: ToolUse; result?: ToolResult }) {
             <pre className="tool-io">{JSON.stringify(t.input, null, 2)}</pre>
           )}
           {result && <ResultText r={result} />}
+          {result?.images && <ImageStrip images={result.images} />}
         </div>
       )}
     </div>
@@ -119,6 +114,7 @@ export function ToolCard({ t, result }: { t: ToolUse; result?: ToolResult }) {
 const RESULT_LIMIT = 3000;
 function ResultText({ r }: { r: ToolResult }) {
   const [all, setAll] = useState(false);
+  if (!r.content && r.images?.length) return null;
   const text = r.content || "(no output)";
   return (
     <div className={`tool-result ${r.isError ? "err" : ""}`}>

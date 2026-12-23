@@ -93,3 +93,42 @@ describe("messages typed while Claude works", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 });
+
+import { readClaudeImage, toBlocks } from "../src/history.js";
+describe("transcript images", () => {
+  const PNG = Buffer.from("89504e470d0a1a0a", "hex").toString("base64");
+  const img = (data = PNG, media_type = "image/png") => ({ type: "image", source: { type: "base64", media_type, data } });
+
+  it("gives attached and tool-returned images a ref and reads their bytes back", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "agenters-img-"));
+    const dir = path.join(root, encodeProjectDir("/Users/me/app"));
+    fs.mkdirSync(dir);
+    const lines = [
+      { type: "user", uuid: "u-1", sessionId: "s-2", message: { role: "user", content: [img(), { type: "text", text: "look" }] } },
+      { type: "user", uuid: "u-2", sessionId: "s-2", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: "frames" }, img("AAAA"), img("BBBB", "image/jpeg")] }] } },
+    ];
+    fs.writeFileSync(path.join(dir, "s-2.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+
+    const msgs = readClaudeTranscript("s-2", root)!;
+    expect(msgs[0]!.blocks[0]).toEqual({ type: "image", mediaType: "image/png", ref: "u-1/0" });
+    expect(msgs[1]!.blocks[0]).toEqual({ type: "tool_result", toolUseId: "t1", content: "frames", isError: false, images: [{ ref: "u-2/0", mediaType: "image/png" }, { ref: "u-2/1", mediaType: "image/jpeg" }] });
+    expect(readClaudeImage("s-2", "u-1/0", root)).toEqual({ mediaType: "image/png", data: PNG });
+    expect(readClaudeImage("s-2", "u-2/1", root)).toEqual({ mediaType: "image/jpeg", data: "BBBB" });
+    expect(readClaudeImage("s-2", "u-2/2", root)).toBeUndefined();
+    expect(readClaudeImage("s-2", "../x/0", root)).toBeUndefined();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("leaves images without a ref when the line has no uuid", () => {
+    expect(toBlocks([img()])).toEqual([{ type: "image", mediaType: "image/png" }]);
+  });
+
+  it("refuses non-image media types", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "agenters-img-"));
+    const dir = path.join(root, encodeProjectDir("/x"));
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "s-3.jsonl"), JSON.stringify({ type: "user", uuid: "u-9", message: { role: "user", content: [img("PHN2Zz4=", "image/svg+xml")] } }) + "\n");
+    expect(readClaudeImage("s-3", "u-9/0", root)).toBeUndefined();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+});

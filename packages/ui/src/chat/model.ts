@@ -8,6 +8,12 @@ import type { ChatBlock, ChatMessage } from "../api";
 export type ToolUse = Extract<ChatBlock, { type: "tool_use" }>;
 export type ToolResult = Extract<ChatBlock, { type: "tool_result" }>;
 
+/** A tool's display name: MCP tools ("mcp__<server>__<tool>") as "<tool> (<server>)", as Claude Code shows them. */
+export function toolLabel(name: string): string {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  return m ? `${m[2]} (${m[1]})` : name;
+}
+
 /** One-line description of a tool call. */
 export function toolSummary(t: ToolUse): string {
   const i = t.input ?? {};
@@ -39,6 +45,58 @@ export function resultsById(messages: ChatMessage[]): Map<string, ToolResult> {
   const map = new Map<string, ToolResult>();
   for (const m of messages) for (const b of m.blocks) if (b.type === "tool_result") map.set(b.toolUseId, b);
   return map;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const times = (n: number) => (n === 1 ? "" : ` ${n} times`);
+
+/** What a tool call does, as a verb phrase key; calls with the same key are counted together. */
+function stepKind(t: ToolUse): string {
+  if (t.name === "MultiEdit" || t.name === "NotebookEdit") return "Edit";
+  if (t.name === "Glob") return "Grep";
+  if (t.name === "Agent") return "Task";
+  return t.name;
+}
+
+/**
+ * A group of tool calls as one sentence, the way Claude Code's terminal folds them:
+ * "Read 2 files, searched for 1 pattern, ran 3 shell commands". Phrases keep the order of first use.
+ */
+export function stepsSentence(tools: ToolUse[]): string {
+  const groups = new Map<string, ToolUse[]>();
+  for (const t of tools) groups.set(stepKind(t), [...(groups.get(stepKind(t)) ?? []), t]);
+  const files = (ts: ToolUse[]) => new Set(ts.map((t) => String(t.input?.file_path ?? t.input?.notebook_path ?? t.id))).size;
+  const phrases = [...groups].map(([kind, ts]) => {
+    const n = ts.length;
+    switch (kind) {
+      case "Read":
+        return `read ${plural(files(ts), "file")}`;
+      case "Edit":
+        return `edited ${plural(files(ts), "file")}`;
+      case "Write":
+        return `wrote ${plural(files(ts), "file")}`;
+      case "Bash":
+        return `ran ${plural(n, "shell command")}`;
+      case "Grep":
+        return `searched for ${plural(n, "pattern")}`;
+      case "WebSearch":
+        return `searched the web${times(n)}`;
+      case "WebFetch":
+        return `fetched ${plural(n, "page")}`;
+      case "Task":
+        return `ran ${plural(n, "agent")}`;
+      case "TodoWrite":
+        return "updated the todo list";
+      case "Skill":
+        return n === 1 && typeof ts[0]!.input?.skill === "string" ? `used the ${ts[0]!.input.skill as string} skill` : `used ${plural(n, "skill")}`;
+      default: {
+        const mcp = /^mcp__.+?__(.+)$/.exec(kind);
+        return `called ${mcp ? mcp[1] : kind}${times(n)}`;
+      }
+    }
+  });
+  const text = phrases.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 // Consecutive tool calls (and thinking) between two pieces of text become one collapsible "N steps" row,

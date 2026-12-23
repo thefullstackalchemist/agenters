@@ -13,6 +13,7 @@ import { Composer } from "./Composer";
 import { mergeMessages } from "./model";
 import { SlashButton, slashItems } from "./SlashMenu";
 import { Transcript } from "./Transcript";
+import { ImageLoader } from "./Images";
 import { Working } from "./Working";
 import { go } from "../routes";
 
@@ -38,6 +39,7 @@ export function ChatView({ api, session, onSessionChange }: Props) {
   const [queue, setQueue] = useState<QueuedMessage[]>(session.chat?.queue ?? []);
   useEffect(() => setQueue(session.chat?.queue ?? []), [session.chat?.queue]);
   const bottom = useRef<HTMLDivElement>(null);
+  const loadImage = useCallback((ref: string) => api.image(session.id, ref), [api, session.id]);
   const stick = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
   const asksRef = useRef<HTMLDivElement>(null);
@@ -272,7 +274,9 @@ export function ChatView({ api, session, onSessionChange }: Props) {
         ) : messages.length === 0 ? (
           <div className="empty">No messages yet.</div>
         ) : (
-          <Transcript messages={messages} busy={busy} />
+          <ImageLoader.Provider value={loadImage}>
+            <Transcript messages={messages} busy={busy} />
+          </ImageLoader.Provider>
         )}
         {streamText && (
           <div className="msg assistant">

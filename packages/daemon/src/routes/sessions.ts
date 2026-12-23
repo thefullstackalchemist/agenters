@@ -89,6 +89,16 @@ export function sessionRoutes(r: Router, ctx: DaemonContext) {
     return { messages: adapter.history.readTranscript(s.external_id) ?? null };
   });
 
+  // An image from the transcript (attached, or returned by a tool), by the `ref` the transcript gave it.
+  r.get("/api/sessions/:id/image", ({ params, url, res }) => {
+    const s = sessionOr404(params.id!);
+    const img = adapters.get(s.agent)?.history?.readImage?.(s.external_id, url.searchParams.get("ref") ?? "");
+    if (!img) throw new HttpError(404, "no such image");
+    res.writeHead(200, { "content-type": img.mediaType, "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" });
+    res.end(Buffer.from(img.data, "base64"));
+    return undefined;
+  });
+
   r.get("/api/sessions/:id/context", ({ params }) => {
     const s = sessionOr404(params.id!);
     const rootId = s.parent_session_id ?? s.id;

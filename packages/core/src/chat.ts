@@ -9,8 +9,17 @@ export type ChatBlock =
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean }
-  | { type: "image"; mediaType?: string };
+  | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean; images?: ImageRef[] }
+  | ({ type: "image" } & Partial<ImageRef>);
+
+/**
+ * An image in a transcript (attached by you, or returned by a tool). The bytes stay on disk: `ref` names
+ * the image within its session ("<message id>/<n>"), and the UI loads it on demand.
+ */
+export interface ImageRef {
+  mediaType?: string;
+  ref: string;
+}
 
 export interface ChatMessage {
   id: string;
