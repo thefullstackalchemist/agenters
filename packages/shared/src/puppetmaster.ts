@@ -52,13 +52,30 @@ export interface TicketPage {
   next?: string;
 }
 
-export type PuppetRunStatus = "starting" | "analyzing" | "running" | "done" | "failed" | "cancelled";
+/**
+ * starting: tickets in, nothing decided · analyzing: the analyst is reading · awaiting-plan: waiting for you to
+ * approve the split · running: workers on it (some may need you) · done: every workstream closed or dropped.
+ */
+export type PuppetRunStatus = "starting" | "analyzing" | "awaiting-plan" | "running" | "done" | "failed" | "cancelled";
 
 /**
- * starting: its variant is being made · working: the agent is on it · needs-you: the agent stopped without
- * committed, clean work (it may be asking something) · pushed / done: finished (done: not pushed by request).
+ * waiting: for another workstream (its `after`) · starting: variant being made · working: the agent is on it ·
+ * supervising: the supervisor is looking at what it did · needs-you: a question or approval only you can give ·
+ * review: done in the supervisor's eyes, waiting for your review · closing / closed: being / been converged ·
+ * discarded: you threw it away.
  */
-export type WorkstreamStatus = "starting" | "working" | "needs-you" | "pushed" | "done" | "failed" | "cancelled";
+export type WorkstreamStatus = "waiting" | "starting" | "working" | "supervising" | "needs-you" | "review" | "closing" | "closed" | "discarded" | "failed" | "cancelled";
+
+export interface TestResult {
+  /** The command run, or why none was. */
+  command?: string;
+  ok?: boolean;
+  /** Not run, and why (no test command, dependencies not installed). */
+  skipped?: string;
+  /** The end of the output. */
+  output?: string;
+  durationMs?: number;
+}
 
 export interface Workstream {
   id: string;
@@ -67,20 +84,44 @@ export interface Workstream {
   tickets: string[];
   /** From the analysis: order, risks, what to watch for. */
   notes?: string;
+  /** Workstreams (ids) that must be ready first; this one then starts from the first one's branch. */
+  after?: string[];
   branch: string;
   status: WorkstreamStatus;
   variantId?: string;
   sessionId?: string;
-  /** Why it needs you, or what failed. */
-  detail?: string;
+  /** A short line on what's happening now ("Supervisor: asked it to commit"). */
+  activity?: string;
+  /** What only you can answer, with replies the supervisor suggests. */
+  question?: { text: string; suggestions?: string[]; kind: "question" | "approval" | "budget" | "blocked" | "error" };
+  /** The supervisor's summary when it's ready: what changed per ticket, risks; also the PR description. */
+  summary?: string;
+  tests?: TestResult;
   commits?: number;
+  /** Files it changed (for spotting overlaps). */
+  files?: string[];
   pushedTo?: string;
+  prUrl?: string;
+  /** Messages the supervisor sent it, and supervisor calls made (budgets). */
+  messages: number;
+  supervisions: number;
 }
 
 export interface PuppetAnalysis {
   summary: string;
   dependencies: { ticket: string; dependsOn: string; note?: string }[];
   conflicts: { tickets: string[]; note: string }[];
+}
+
+/** Who did something on a run's timeline. */
+export type PuppetActor = "puppetmaster" | "analyst" | "supervisor" | "worker" | "you";
+
+export interface PuppetEvent {
+  at: string;
+  actor: PuppetActor;
+  /** The workstream it's about. */
+  ws?: string;
+  text: string;
 }
 
 export interface PuppetRun {
@@ -96,13 +137,18 @@ export interface PuppetRun {
   /** Where variants start (empty: the project's current commit). */
   from?: string;
   push: boolean;
+  /** Ask before starting workers on the analyst's plan. */
+  planGate: boolean;
+  /** Allowed to comment on the tickets and move them to review when closing. */
+  updateTracker: boolean;
   tickets: Ticket[];
   status: PuppetRunStatus;
   error?: string;
   analysis?: PuppetAnalysis;
-  /** The analyst's whole answer, kept when it couldn't be read as a plan. */
+  /** The analyst's whole answer. */
   analysisText?: string;
   workstreams: Workstream[];
+  log: PuppetEvent[];
 }
 
 /** Assign tickets to Puppetmaster: the source's ticket ids (the daemon fetches them fresh from the source). */
@@ -114,6 +160,15 @@ export interface PuppetRunRequest {
   mode?: string;
   from?: string;
   push?: boolean;
+  planGate?: boolean;
+  updateTracker?: boolean;
+}
+
+/** A workstream as you edit it at the plan gate. */
+export interface PlanEdit {
+  name: string;
+  tickets: string[];
+  after?: string[];
 }
 
 /** A key kept by Agenters (the value is in the OS keychain, never in a file or sent to the UI). */

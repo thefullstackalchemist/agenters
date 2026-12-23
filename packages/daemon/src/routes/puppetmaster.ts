@@ -35,10 +35,38 @@ export function puppetmasterRoutes(r: Router, ctx: DaemonContext) {
     if (!agent || !avail) throw new HttpError(400, "No installed agent can chat.");
     if (!avail.ok) throw new HttpError(400, avail.reason);
     const tickets = await tracker.tickets(ids);
-    return engineErrors(() => pm().start({ source: str(b.source)!, tickets, project: toStoredPath(root), agent, mode: validMode(ctx, agent, b.mode), from: str(b.from)?.trim(), push: b.push !== false }));
+    return engineErrors(() =>
+      pm().start({ source: str(b.source)!, tickets, project: toStoredPath(root), agent, mode: validMode(ctx, agent, b.mode), from: str(b.from)?.trim(), push: b.push !== false, planGate: b.planGate !== false, updateTracker: b.updateTracker === true }),
+    );
   });
+  // ---- the plan gate
+  r.post("/api/puppetmaster/runs/:id/plan/approve", async ({ params, req }) => {
+    const b = await jsonBody<{ workstreams?: unknown }>(req);
+    const edits = Array.isArray(b.workstreams)
+      ? b.workstreams.map((w: Record<string, unknown>) => ({
+          name: str(w?.name) ?? "",
+          tickets: Array.isArray(w?.tickets) ? w.tickets.filter((t): t is string => typeof t === "string") : [],
+          after: Array.isArray(w?.after) ? w.after.filter((t): t is string => typeof t === "string") : undefined,
+        }))
+      : undefined;
+    return engineErrors(() => pm().approvePlan(params.id!, edits));
+  });
+  r.post("/api/puppetmaster/runs/:id/plan/redo", async ({ params, req }) => {
+    const b = await jsonBody<{ note?: unknown }>(req);
+    return engineErrors(() => pm().replan(params.id!, str(b.note) ?? ""));
+  });
+  // ---- one workstream: you step in
+  const ws = (path: string, fn: (run: string, ws: string, b: Record<string, unknown>) => unknown) =>
+    r.post(`/api/puppetmaster/runs/:id/workstreams/:ws/${path}`, async ({ params, req }) => {
+      const b = await jsonBody<Record<string, unknown>>(req);
+      return engineErrors(() => fn(params.id!, params.ws!, b));
+    });
+  ws("reply", (run, w, b) => pm().reply(run, w, str(b.text) ?? ""));
+  ws("supervise", (run, w) => pm().superviseNow(run, w));
+  ws("send-back", (run, w, b) => pm().sendBack(run, w, str(b.comment) ?? ""));
+  ws("approve", (run, w) => pm().approve(run, w));
+  ws("discard", (run, w) => pm().discard(run, w));
   r.post("/api/puppetmaster/runs/:id/cancel", ({ params }) => engineErrors(() => pm().cancel(params.id!)));
-  r.post("/api/puppetmaster/runs/:id/workstreams/:ws/check", ({ params }) => engineErrors(() => pm().recheck(params.id!, params.ws!)));
   r.delete("/api/puppetmaster/runs/:id", ({ params }) =>
     engineErrors(() => {
       pm().remove(params.id!);

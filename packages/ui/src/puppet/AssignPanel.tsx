@@ -23,6 +23,10 @@ export function AssignPanel({ api, projects, source, tickets, onClose, onStarted
   const modeId = mode && modes.some((m) => m.id === mode) ? mode : (modes.find((m) => m.id === "auto") ?? modes[0])?.id;
   const [from, setFrom] = useState("");
   const [push, setPush] = useState(true);
+  const [planGate, setPlanGate] = useState(true);
+  // Writing to the tracker is opt-in; the choice is remembered per source.
+  const [trackerPref, setTrackerPref] = useStoredString(`agenters.pm.update.${source}`);
+  const updateTracker = trackerPref === "1";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const one = tickets.length === 1;
@@ -33,7 +37,7 @@ export function AssignPanel({ api, projects, source, tickets, onClose, onStarted
     setBusy(true);
     setError(null);
     try {
-      const run = await api.puppetStart({ source, ticketIds: tickets.map((t) => t.id), project: cwd.trim(), agent: agent?.id, mode: modeId, from: from.trim() || undefined, push });
+      const run = await api.puppetStart({ source, ticketIds: tickets.map((t) => t.id), project: cwd.trim(), agent: agent?.id, mode: modeId, from: from.trim() || undefined, push, planGate, updateTracker });
       setStored(cwd.trim());
       onStarted(run);
     } catch (e) {
@@ -68,9 +72,8 @@ export function AssignPanel({ api, projects, source, tickets, onClose, onStarted
       )}
       <p className="note">
         {one
-          ? `One agent implements it in a new variant (its own copy of the project, on its own branch).`
-          : `First an analyst agent reads all ${tickets.length} tickets and the code (read-only), finds dependencies and clashes, and splits them into workstreams. Then one agent per workstream, each in its own variant, in parallel.`}{" "}
-        {push ? "When an agent finishes with its work committed, its branch is pushed." : "Branches stay local for you to review."}
+          ? "A worker implements it in its own variant. The supervisor checks on it each time it stops, and it comes to you for review when it's done."
+          : `An analyst reads all ${tickets.length} tickets and the code, finds dependencies and clashes, and splits them into workstreams. Then one worker per workstream, in parallel, each in its own variant, checked on by the supervisor. Finished work comes to you for review.`}
       </p>
       <div className="launch-grid">
         <label className="field">
@@ -118,12 +121,28 @@ export function AssignPanel({ api, projects, source, tickets, onClose, onStarted
           <input className="mono" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="current commit" />
         </label>
       </div>
-      <label className="check">
-        <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} />
-        <span>
-          <strong>Push each branch when its agent is done.</strong> Never to main, master or the default branch.
-        </span>
-      </label>
+      <div className="assign-opts">
+        {!one && (
+          <label className="check">
+            <input type="checkbox" checked={planGate} onChange={(e) => setPlanGate(e.target.checked)} />
+            <span>
+              <strong>Let me approve the plan first.</strong> You see the split and can move tickets around before any worker starts.
+            </span>
+          </label>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} />
+          <span>
+            <strong>Push the branch when I approve it.</strong> Never to main, master or the default branch. You get an “Open PR” link.
+          </span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={updateTracker} onChange={(e) => setTrackerPref(e.target.checked ? "1" : "0")} />
+          <span>
+            <strong>Update the tickets in {source === "linear" ? "Linear" : source} when I approve.</strong> Adds a comment with the summary and moves them to the team's review state, if it has one. This writes to {source === "linear" ? "Linear" : source} with your key.
+          </span>
+        </label>
+      </div>
       {error && <div className="chat-error">{error}</div>}
       <button className="primary puppet-go" disabled={busy || over || !cwd.trim()} onClick={() => void start()}>
         <RagdollIcon size={16} />

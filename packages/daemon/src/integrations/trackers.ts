@@ -10,11 +10,23 @@ import { linearClient, linearErrors } from "./linear.js";
 export interface Tracker {
   /** These tickets, fresh from the tracker, in the order given. */
   tickets(ids: string[]): Promise<Ticket[]>;
+  /** Comment on tickets and move them to review (only when a run allows it). */
+  update?(tickets: Ticket[], comment: string): Promise<void>;
 }
 
 export function trackers(keys: KeyVault): Record<string, Tracker> {
   return {
-    linear: { tickets: (ids) => linearErrors(() => linearClient(keys).issuesByIds(ids)) },
+    linear: {
+      tickets: (ids) => linearErrors(() => linearClient(keys).issuesByIds(ids)),
+      update: (tickets, comment) =>
+        linearErrors(async () => {
+          const c = linearClient(keys);
+          for (const t of tickets) {
+            await c.comment(t.id, comment);
+            await c.moveToReview(t.id);
+          }
+        }),
+    },
   };
 }
 

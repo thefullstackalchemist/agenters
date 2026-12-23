@@ -4,12 +4,14 @@ import { go, type Route } from "../routes";
 import { HubLogo } from "../components/HubLogo";
 import { ThemeSwitch } from "../ThemeSwitch";
 import { UsageMeters } from "../UsageMeter";
+import { usePuppetAttention } from "../puppet/useAttention";
 import { useUnread } from "../useUnread";
 
 /** The bar across the top: brand, search, sections, usage meters, connection and theme. */
 export function TopBar({ api, route, connected }: { api: Api; route: Route; connected: boolean }) {
   const [query, setQuery] = useState(route.name === "search" ? route.q : "");
   const unread = useUnread(api);
+  const needsYou = usePuppetAttention(api);
   return (
     <header className="topbar">
       <a className="brand" href="#/" onClick={() => setQuery("")}>
@@ -47,8 +49,9 @@ export function TopBar({ api, route, connected }: { api: Api; route: Route; conn
             <circle cx="285" cy="460" r="44" />
           </svg>
         </a>
-        <a href="#/puppetmaster" className={`top-icon puppet-icon ${route.name === "puppetmaster" ? "on" : ""}`} title="Puppetmaster: agents working on your tickets" aria-label="Puppetmaster">
+        <a href="#/puppetmaster" className={`top-icon puppet-icon ${route.name === "puppetmaster" ? "on" : ""}`} title={needsYou ? `Puppetmaster: ${needsYou} waiting for you` : "Puppetmaster: agents working on your tickets"} aria-label="Puppetmaster">
           <RagdollIcon />
+          {needsYou > 0 && <span className="pm-badge">{needsYou > 9 ? "9+" : needsYou}</span>}
         </a>
         <a href="#/linear" className={route.name === "linear" ? "on" : ""}>
           Linear

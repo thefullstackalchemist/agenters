@@ -7,7 +7,7 @@ export interface ChatModeInfo {
 
 export type { ConnectionInfo, GitHostKind, GitHostKindInfo, RemoteEvent, RepoRef };
 import type { DirListing, FileContent, GitBranch, GitCommit, GitCommitDetail, GitStatusInfo } from "@agenters/shared";
-import type { KeyInfo, PuppetRun, PuppetRunRequest, TicketPage, TrackerProject, TrackerState, TrackerTeam } from "@agenters/shared";
+import type { KeyInfo, PlanEdit, PuppetRun, PuppetRunRequest, TicketPage, TrackerProject, TrackerState, TrackerTeam } from "@agenters/shared";
 import type { AgentAsk, AgentBrand, AgentMcp, AgentShell, ChangesScope, ChatChanges, McpServerSpec, AskReply, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
 export type { AgentBrand, AgentShell, ChatShells, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
 
@@ -385,8 +385,15 @@ export class Api {
   puppetCancel(id: string) {
     return this.req<PuppetRun>(`/api/puppetmaster/runs/${encodeURIComponent(id)}/cancel`, { method: "POST", body: "{}" });
   }
-  puppetCheck(id: string, ws: string) {
-    return this.req<PuppetRun>(`/api/puppetmaster/runs/${encodeURIComponent(id)}/workstreams/${encodeURIComponent(ws)}/check`, { method: "POST", body: "{}" });
+  puppetApprovePlan(id: string, workstreams?: PlanEdit[]) {
+    return this.req<PuppetRun>(`/api/puppetmaster/runs/${encodeURIComponent(id)}/plan/approve`, { method: "POST", body: JSON.stringify({ workstreams }) });
+  }
+  puppetReplan(id: string, note: string) {
+    return this.req<PuppetRun>(`/api/puppetmaster/runs/${encodeURIComponent(id)}/plan/redo`, { method: "POST", body: JSON.stringify({ note }) });
+  }
+  /** Step in on one workstream: reply, supervise (again / start now), send-back, approve, discard. */
+  puppetWs(id: string, ws: string, action: "reply" | "supervise" | "send-back" | "approve" | "discard", body: Record<string, string> = {}) {
+    return this.req<PuppetRun>(`/api/puppetmaster/runs/${encodeURIComponent(id)}/workstreams/${encodeURIComponent(ws)}/${action}`, { method: "POST", body: JSON.stringify(body) });
   }
   puppetRemove(id: string) {
     return this.req<{ ok: true }>(`/api/puppetmaster/runs/${encodeURIComponent(id)}`, { method: "DELETE" });

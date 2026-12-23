@@ -1,6 +1,7 @@
 /**
- * Linear, read-only, over its GraphQL API (https://linear.app/developers/graphql) with a personal API key
+ * Linear over its GraphQL API (https://linear.app/developers/graphql) with a personal API key
  * (Settings → Security & access → Personal API keys). Personal keys go in the Authorization header as is.
+ * Reads, plus two writes used only when you allow them: a comment, and moving a ticket to its review state.
  */
 import type { Ticket, TicketPage, TrackerProject, TrackerState, TrackerTeam } from "@agenters/shared";
 
@@ -135,5 +136,27 @@ export class LinearClient {
     const missing = ids.filter((id) => !byId.has(id));
     if (missing.length) throw new LinearError(`Linear didn't return ${missing.length} of the tickets (deleted, or not visible to this key).`);
     return ids.map((id) => byId.get(id)!);
+  }
+
+  /** Add a comment (markdown) to a ticket. */
+  async comment(issueId: string, body: string): Promise<void> {
+    const d = await this.gql<{ commentCreate: { success: boolean } }>(`mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }`, { input: { issueId, body } });
+    if (!d.commentCreate.success) throw new LinearError("Linear didn't add the comment.");
+  }
+
+  /**
+   * Move a ticket to its team's review state: a started state whose name mentions review. Returns the state's
+   * name, or undefined when the team has none (the ticket stays where it is).
+   */
+  async moveToReview(issueId: string): Promise<string | undefined> {
+    const d = await this.gql<{ issue: { team: { states: { nodes: { id: string; name: string; type: string }[] } } } | null }>(
+      `query($id: String!) { issue(id: $id) { team { states { nodes { id name type } } } } }`,
+      { id: issueId },
+    );
+    const state = d.issue?.team.states.nodes.find((s) => s.type === "started" && /review/i.test(s.name));
+    if (!state) return undefined;
+    const u = await this.gql<{ issueUpdate: { success: boolean } }>(`mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }`, { id: issueId, input: { stateId: state.id } });
+    if (!u.issueUpdate.success) throw new LinearError("Linear didn't move the ticket.");
+    return state.name;
   }
 }
