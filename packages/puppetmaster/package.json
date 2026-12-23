@@ -1,0 +1,21 @@
+{
+  "name": "@agenters/puppetmaster",
+  "version": "1.6.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Headless orchestrator: turns tracker tickets into agent runs (analysis, workstreams, variants, push). No IO of its own beyond the tracker's HTTP API; the host supplies agents, workspaces and git.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agenters/shared": "workspace:*"
+  }
+}

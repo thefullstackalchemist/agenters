@@ -11,6 +11,8 @@ import type { ScoutStore } from "./scouts/store.js";
 import type { AssistantService } from "./assistant/service.js";
 import type { PatrolService } from "./scouts/patrols.js";
 import type { VariantService } from "./variants.js";
+import type { KeyVault } from "./keys.js";
+import type { Puppetmaster } from "@agenters/puppetmaster";
 
 /** A session row plus what the UI needs: live process, chat state and the computed activity. */
 export type DecoratedSession = SessionRow & {
@@ -43,6 +45,10 @@ export interface DaemonContext {
   connections: ConnectionsService;
   patrols: PatrolService;
   variants: VariantService;
+  /** Keys you keep in Agenters (values in the secret store); shared ones go to the chats Agenters starts. */
+  keys: KeyVault;
+  /** Runs agents on tracker tickets (see @agenters/puppetmaster). */
+  puppetmaster: Puppetmaster;
   /** Sessions whose agent process was started by Agenters (from the hook's `driven` flag or our runs). */
   drivenSessions: Set<string>;
   decorate: (s: SessionRow) => DecoratedSession;

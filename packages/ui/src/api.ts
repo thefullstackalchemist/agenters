@@ -7,6 +7,7 @@ export interface ChatModeInfo {
 
 export type { ConnectionInfo, GitHostKind, GitHostKindInfo, RemoteEvent, RepoRef };
 import type { DirListing, FileContent, GitBranch, GitCommit, GitCommitDetail, GitStatusInfo } from "@agenters/shared";
+import type { KeyInfo, PuppetRun, PuppetRunRequest, TicketPage, TrackerProject, TrackerState, TrackerTeam } from "@agenters/shared";
 import type { AgentAsk, AgentBrand, AgentMcp, AgentShell, ChangesScope, ChatChanges, McpServerSpec, AskReply, ChatShells, AssistantStatus, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState } from "@agenters/shared";
 export type { AgentBrand, AgentShell, ChatShells, Beacon, VariantInfo, PatrolInfo, PatrolRun, ProviderKind, ProviderSettings, ScoutConversationSummary, ScoutInfo, ScoutKitInfo, ScoutTool, SessionActivity, UsageState };
 
@@ -347,6 +348,50 @@ export class Api {
   explorerCommit(id: string, sha: string) {
     return this.req<GitCommitDetail>(this.ex(id, `commit/${encodeURIComponent(sha)}`));
   }
+  // ---- keys
+  keys() {
+    return this.req<{ keys: KeyInfo[] }>("/api/keys").then((r) => r.keys);
+  }
+  saveKey(k: { id?: string; name?: string; env?: string; shared?: boolean; note?: string; value?: string }) {
+    return this.req<KeyInfo>("/api/keys", { method: "PUT", body: JSON.stringify(k) });
+  }
+  deleteKey(id: string) {
+    return this.req<{ ok: true }>(`/api/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  // ---- Linear and Puppetmaster
+  linear() {
+    return this.req<{ connected: boolean; viewer?: { name: string; organization?: string }; error?: string }>("/api/linear");
+  }
+  linearKey(key: string) {
+    return this.req<{ connected: true; viewer: { name: string; organization?: string } }>("/api/linear/key", { method: "PUT", body: JSON.stringify({ key }) });
+  }
+  linearTeams() {
+    return this.req<{ teams: TrackerTeam[] }>("/api/linear/teams").then((r) => r.teams);
+  }
+  linearTeam(id: string) {
+    return this.req<{ projects: TrackerProject[]; states: TrackerState[] }>(`/api/linear/teams/${encodeURIComponent(id)}`);
+  }
+  linearIssues(q: { team?: string; project?: string; state?: string; q?: string; after?: string }) {
+    const qs = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1]));
+    return this.req<TicketPage>(`/api/linear/issues?${qs}`);
+  }
+  puppetRuns() {
+    return this.req<{ runs: PuppetRun[]; maxTickets: number }>("/api/puppetmaster/runs");
+  }
+  puppetStart(r: PuppetRunRequest) {
+    return this.req<PuppetRun>("/api/puppetmaster/runs", { method: "POST", body: JSON.stringify(r) });
+  }
+  puppetCancel(id: string) {
+    return this.req<PuppetRun>(`/api/puppetmaster/runs/${encodeURIComponent(id)}/cancel`, { method: "POST", body: "{}" });
+  }
+  puppetCheck(id: string, ws: string) {
+    return this.req<PuppetRun>(`/api/puppetmaster/runs/${encodeURIComponent(id)}/workstreams/${encodeURIComponent(ws)}/check`, { method: "POST", body: "{}" });
+  }
+  puppetRemove(id: string) {
+    return this.req<{ ok: true }>(`/api/puppetmaster/runs/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
   explorerBranches(id: string) {
     return this.req<{ branches: GitBranch[] }>(this.ex(id, "branches")).then((r) => r.branches);
   }

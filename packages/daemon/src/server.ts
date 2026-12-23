@@ -16,6 +16,9 @@ import { miscRoutes } from "./routes/misc.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { ConnectionsService } from "./githost/service.js";
 import { scoutRoutes } from "./routes/scouts.js";
+import { keyRoutes, linearRoutes, puppetmasterRoutes } from "./routes/puppetmaster.js";
+import { createPuppetmaster } from "./services/puppetmaster.js";
+import { KeyVault } from "./keys.js";
 import { patrolRoutes } from "./routes/patrols.js";
 import { PatrolService } from "./scouts/patrols.js";
 import { VariantService } from "./variants.js";
@@ -106,6 +109,8 @@ export function createDaemon(opts: DaemonOptions) {
   patrols.start(opts.patrolsTickMs ?? 30_000);
   const variants = new VariantService(path.join(paths.home, "variants.json"), () => opts.config.variantsRoot ?? path.join(paths.home, "variants"), broadcast, log);
   variants.recover();
+  const keys = new KeyVault(path.join(paths.home, "keys.json"), secrets);
+  chats.env = () => keys.env();
   setVariantResolver((cwd) => variants.forPath(cwd)?.project);
   const usage = new UsageService(adapters, (u) => broadcast("usage", u), opts.usagePollMs ?? 3 * 60_000, () => clients.size > 0);
 
@@ -121,7 +126,7 @@ export function createDaemon(opts: DaemonOptions) {
     };
   }
 
-  const base: Omit<DaemonContext, "assistant"> = {
+  const base: Omit<DaemonContext, "assistant" | "puppetmaster"> = {
     store,
     adapters,
     config,
@@ -141,6 +146,7 @@ export function createDaemon(opts: DaemonOptions) {
     connections,
     patrols,
     variants,
+    keys,
     drivenSessions: new Set(),
     decorate,
     syncHistory: () => {
@@ -154,7 +160,10 @@ export function createDaemon(opts: DaemonOptions) {
       return n;
     },
   };
-  const ctx: DaemonContext = Object.assign(base, { assistant: new AssistantService(base, path.join(paths.home, "assistant.json"), broadcast) });
+  const ctx: DaemonContext = Object.assign(base, {
+    assistant: new AssistantService(base, path.join(paths.home, "assistant.json"), broadcast),
+    puppetmaster: createPuppetmaster(base, keys, path.join(paths.home, "puppetmaster.json")),
+  });
 
   // ---- history import: once at start, then every minute
   let historyTimer: NodeJS.Timeout | undefined;
@@ -206,6 +215,9 @@ export function createDaemon(opts: DaemonOptions) {
   assistantRoutes(router, ctx);
   variantRoutes(router, ctx);
   connectionRoutes(router, ctx);
+  keyRoutes(router, ctx);
+  linearRoutes(router, ctx);
+  puppetmasterRoutes(router, ctx);
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const port = (server.address() as { port: number } | null)?.port;

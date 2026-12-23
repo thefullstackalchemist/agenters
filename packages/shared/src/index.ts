@@ -11,3 +11,4 @@ export * from "./shells.js";
 export * from "./changes.js";
 export * from "./mcp.js";
 export * from "./explorer.js";
+export * from "./puppetmaster.js";

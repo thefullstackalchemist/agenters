@@ -74,6 +74,16 @@ const IDLE_CLOSE_MS = 15 * 60 * 1000;
 /** Chats Agenters is driving: one agent process per session, kept alive between turns. */
 export class ChatManager {
   private byKey = new Map<string, Active>();
+  private listeners = new Set<(rowId: string | undefined, ev: ChatStreamEvent) => void>();
+
+  /** Extra environment for the agent processes chats start (shared keys). */
+  env?: () => Record<string, string>;
+
+  /** Every event of every chat Agenters runs, after it's handled (for Puppetmaster). */
+  listen(fn: (rowId: string | undefined, ev: ChatStreamEvent) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
   private timer: NodeJS.Timeout;
 
   constructor(
@@ -226,7 +236,7 @@ export class ChatManager {
     const avail = adapter.chat.available();
     if (!avail.ok) throw new Error(avail.reason);
     const model = opts.model && opts.model !== "default" ? opts.model : undefined;
-    const run = adapter.chat.start({ cwd: opts.cwd, resumeSessionId: opts.resumeExternalId, prompt: opts.text, attachments: opts.attachments, permissionMode: opts.mode, model, effort: opts.effort });
+    const run = adapter.chat.start({ cwd: opts.cwd, resumeSessionId: opts.resumeExternalId, prompt: opts.text, attachments: opts.attachments, permissionMode: opts.mode, model, effort: opts.effort, env: this.env?.() });
     const active: Active = { runKey: crypto.randomUUID(), agent: opts.agent, rowId: opts.rowId, run, busy: true, lastActivity: Date.now(), abort: new AbortController(), allowTools: new Set(opts.allowTools), allowAll: false, onSession: opts.onSession, queue: [], model: opts.model, effort: opts.effort, usage: {}, todos: [], cwd: opts.cwd };
     // The files before the agent starts on its first message (a new chat gets its id later, from "started").
     if (opts.rowId) void this.checkpoints?.turnStarted(opts.rowId, opts.cwd);
@@ -304,6 +314,7 @@ export class ChatManager {
       if (s && s.status !== "ended") this.store.setStatus(a.rowId, ev.type === "exit" ? "ended" : "idle");
     }
     this.broadcast("chat", { runKey: a.runKey, sessionId: a.rowId, event: ev });
+    for (const l of this.listeners) l(a.rowId, ev);
     if (ev.type === "turn_end") this.dequeue(a);
     // The agent stopped: what was still queued goes back to the user (the UI puts it back in the composer).
     if (ev.type === "exit" && a.queue.length) this.broadcastQueue(a, a.queue.splice(0).map((q) => q.text));

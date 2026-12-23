@@ -25,17 +25,26 @@ export function firstChat(ctx: Pick<DaemonContext, "adapters">, c: { agent?: unk
 }
 
 /** Start making a variant whose first chat starts when the copy is ready. Returns the variant (preparing) at once. */
-export async function beginVariantChat(ctx: Ctx, b: { project?: unknown; branch?: unknown; from?: unknown; withIgnored?: unknown }, chat: FirstChat | undefined): Promise<VariantInfo> {
+/** `started` hears whether the first chat started (its session) or not (why). */
+export type ChatStarted = (variantId: string, result: { sessionId: string } | { error: string }) => void;
+
+export async function beginVariantChat(ctx: Ctx, b: { project?: unknown; branch?: unknown; from?: unknown; withIgnored?: unknown }, chat: FirstChat | undefined, started?: ChatStarted): Promise<VariantInfo> {
   const { variant, ready } = await ctx.variants.begin({ ...b, pendingChat: !!chat });
   ready.then(
-    (v) => chat && startChat(ctx, v, chat),
-    (e: Error) => ctx.log(`variant ${variant.id}: ${e.message}`),
+    (v) => chat && startChat(ctx, v, chat, started),
+    (e: Error) => {
+      ctx.log(`variant ${variant.id}: ${e.message}`);
+      started?.(variant.id, { error: e.message });
+    },
   );
   return variant;
 }
 
-function startChat(ctx: Ctx, v: VariantInfo, c: FirstChat) {
-  const done = (fields: Partial<VariantInfo>) => ctx.variants.patch(v.id, { step: undefined, pendingChat: undefined, ...fields });
+function startChat(ctx: Ctx, v: VariantInfo, c: FirstChat, started?: ChatStarted) {
+  const done = (fields: Partial<VariantInfo>) => {
+    ctx.variants.patch(v.id, { step: undefined, pendingChat: undefined, ...fields });
+    started?.(v.id, fields.sessionId ? { sessionId: fields.sessionId } : { error: fields.error ?? "The agent didn't start." });
+  };
   try {
     ctx.chats.send({
       ...c,

@@ -47,11 +47,17 @@ export function TopBar({ api, route, connected }: { api: Api; route: Route; conn
             <circle cx="285" cy="460" r="44" />
           </svg>
         </a>
+        <a href="#/puppetmaster" className={`top-icon puppet-icon ${route.name === "puppetmaster" ? "on" : ""}`} title="Puppetmaster: run agents on Linear tickets" aria-label="Puppetmaster">
+          <RagdollIcon />
+        </a>
         <a href="#/activity" className={route.name === "activity" ? "on" : ""}>
           Activity{unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}
         </a>
         <a href="#/scouts" className={route.name.startsWith("scout") ? "on" : ""}>
           Scouts
+        </a>
+        <a href="#/keys" className={route.name === "keys" ? "on" : ""}>
+          Keys
         </a>
         <a href="#/settings" className={route.name === "settings" ? "on" : ""}>
           Settings
@@ -64,5 +70,17 @@ export function TopBar({ api, route, connected }: { api: Api; route: Route; conn
       </span>
       <ThemeSwitch />
     </header>
+  );
+}
+
+/** Puppetmaster's mark: a ragdoll on strings, hanging from a marionette's control bar. */
+export function RagdollIcon({ size }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4.5 2.5h15M12 1v3.5" strokeWidth="1.9" />
+      <path d="M6 2.5v9.2M18 2.5v9.2M12 4.5v3.3M9 2.5v13.6M15 2.5v13.6" strokeWidth="0.7" opacity="0.65" />
+      <circle cx="12" cy="9.6" r="2" fill="currentColor" stroke="none" />
+      <path d="M12 11.6v4.6M12 12.8l-6 -1.1M12 12.8l6 -1.1M12 16.2l-3 1.6v4M12 16.2l3 1.6v4" strokeWidth="1.7" />
+    </svg>
   );
 }

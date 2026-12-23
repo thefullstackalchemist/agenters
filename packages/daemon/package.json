@@ -27,6 +27,8 @@
     "@agenters/adapter-codex": "workspace:*",
     "@agenters/adapter-cursor": "workspace:*",
     "@agenters/core": "workspace:*",
+    "@agenters/puppetmaster": "workspace:*",
+    "@agenters/shared": "workspace:*",
     "@langchain/core": "1.4.2",
     "@langchain/openai": "1.8.4",
     "zod": "4.6.6"

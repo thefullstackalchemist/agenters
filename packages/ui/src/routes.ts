@@ -16,6 +16,8 @@ export type Route =
   | { name: "settings" }
   | { name: "activity" }
   | { name: "graph" }
+  | { name: "puppetmaster" }
+  | { name: "keys" }
   | ScoutRoute;
 
 export function parseRoute(hash = location.hash): Route {
@@ -33,6 +35,8 @@ export function parseRoute(hash = location.hash): Route {
   if (h === "/settings") return { name: "settings" };
   if (h === "/activity") return { name: "activity" };
   if (h === "/graph") return { name: "graph" };
+  if (h === "/puppetmaster") return { name: "puppetmaster" };
+  if (h === "/keys") return { name: "keys" };
   return parseScoutRoute(h) ?? { name: "list" };
 }
 
