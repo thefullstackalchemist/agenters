@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PuppetRun, Ticket } from "@agenters/shared";
-import { LinearClient, Puppetmaster, analysisPrompt, implementPrompt, parsePlan, type PuppetHost } from "../src/index.js";
+import { Puppetmaster, analysisPrompt, implementPrompt, parsePlan, type PuppetHost } from "../src/index.js";
 
 const ticket = (n: number, title = `Ticket ${n}`): Ticket => ({ id: `id-${n}`, identifier: `ENG-${n}`, title, description: `Do thing ${n}`, labels: [] });
 const T = [ticket(1, "Add login"), ticket(2, "Login rate limit"), ticket(3, "Dark mode")];
@@ -43,7 +43,6 @@ function fakeHost(over: Partial<PuppetHost> = {}) {
   let n = 0;
   const started: { branch: string; prompt: string }[] = [];
   const host: PuppetHost = {
-    tickets: async (ids) => ids.map((id) => T.find((t) => t.id === id)!),
     analyze: async () => `\`\`\`json\n${JSON.stringify({ summary: "S", workstreams: [{ name: "Login", tickets: ["ENG-1", "ENG-2"] }, { name: "Dark", tickets: ["ENG-3"] }] })}\n\`\`\``,
     branchFree: async (_p, b) => b !== "pm/eng-1-add-login",
     startWorkstream: async (o) => {
@@ -63,7 +62,7 @@ function fakeHost(over: Partial<PuppetHost> = {}) {
 describe("Puppetmaster", () => {
   it("runs one ticket straight away, on a free branch, and pushes when the agent stops with commits", async () => {
     const { pm, started } = fakeHost();
-    const run = await pm.start({ ticketIds: ["id-1"], project: "/p", agent: "claude-code" });
+    const run = pm.start({ source: "linear", tickets: [T[0]!], project: "/p", agent: "claude-code" });
     await flush();
     expect(run.status).toBe("running");
     expect(run.analysis).toBeUndefined();
@@ -77,7 +76,7 @@ describe("Puppetmaster", () => {
 
   it("analyzes a group, then starts one agent per workstream", async () => {
     const { pm, started } = fakeHost();
-    const run = await pm.start({ ticketIds: ["id-1", "id-2", "id-3"], project: "/p", agent: "claude-code" });
+    const run = pm.start({ source: "linear", tickets: [T[0]!, T[1]!, T[2]!], project: "/p", agent: "claude-code" });
     await flush();
     await flush();
     expect(run.analysis?.summary).toBe("S");
@@ -89,7 +88,7 @@ describe("Puppetmaster", () => {
   it("asks for you when the agent left changes or made no commits, and checks again later", async () => {
     let state = { exists: true, ahead: 0, dirty: ["a.ts"] };
     const { pm } = fakeHost({ inspect: async () => state });
-    const run = await pm.start({ ticketIds: ["id-3"], project: "/p", agent: "a", push: true });
+    const run = pm.start({ source: "linear", tickets: [T[2]!], project: "/p", agent: "a", push: true });
     await flush();
     await pm.agentStopped("v1");
     expect(run.workstreams[0]!.status).toBe("needs-you");
@@ -102,7 +101,7 @@ describe("Puppetmaster", () => {
   it("doesn't push when asked not to", async () => {
     const push = vi.fn();
     const { pm } = fakeHost({ push });
-    const run = await pm.start({ ticketIds: ["id-3"], project: "/p", agent: "a", push: false });
+    const run = pm.start({ source: "linear", tickets: [T[2]!], project: "/p", agent: "a", push: false });
     await flush();
     await pm.agentStopped("v1");
     expect(run.workstreams[0]!.status).toBe("done");
@@ -111,7 +110,7 @@ describe("Puppetmaster", () => {
 
   it("fails a run whose analysis has no plan, keeping the text", async () => {
     const { pm } = fakeHost({ analyze: async () => "no idea" });
-    const run = await pm.start({ ticketIds: ["id-1", "id-2"], project: "/p", agent: "a" });
+    const run = pm.start({ source: "linear", tickets: [T[0]!, T[1]!], project: "/p", agent: "a" });
     await flush();
     await flush();
     expect(run).toMatchObject({ status: "failed", analysisText: "no idea" });
@@ -119,8 +118,8 @@ describe("Puppetmaster", () => {
 
   it("refuses too many tickets and stops agents on cancel", async () => {
     const { pm, host } = fakeHost();
-    await expect(pm.start({ ticketIds: Array.from({ length: 16 }, (_, i) => `x${i}`), project: "/p", agent: "a" })).rejects.toThrow(/up to 15/);
-    const run = await pm.start({ ticketIds: ["id-1"], project: "/p", agent: "a" });
+    expect(() => pm.start({ source: "linear", tickets: Array.from({ length: 16 }, (_, i) => ticket(i + 10)), project: "/p", agent: "a" })).toThrow(/up to 15/);
+    const run = pm.start({ source: "linear", tickets: [T[0]!], project: "/p", agent: "a" });
     await flush();
     pm.cancel(run.id);
     expect(host.stop).toHaveBeenCalledWith("v1");
@@ -135,20 +134,3 @@ describe("Puppetmaster", () => {
   });
 });
 
-describe("LinearClient", () => {
-  it("sends the key as is and maps issues", async () => {
-    const fetchFn = vi.fn(async (_url: string, init: RequestInit) => {
-      expect((init.headers as Record<string, string>).authorization).toBe("lin_api_x");
-      const body = JSON.parse(String(init.body));
-      expect(body.variables.filter).toEqual({ team: { id: { eq: "t1" } }, or: [{ title: { containsIgnoreCase: "ENG-12" } }, { team: { key: { eq: "ENG" } }, number: { eq: 12 } }] });
-      return new Response(JSON.stringify({ data: { issues: { nodes: [{ id: "i", identifier: "ENG-12", title: "T", labels: { nodes: [{ name: "bug" }] }, state: { id: "s", name: "Todo", type: "unstarted" } }], pageInfo: { hasNextPage: true, endCursor: "c" } } } }));
-    });
-    const page = await new LinearClient("lin_api_x", fetchFn as unknown as typeof fetch).issues({ teamId: "t1", q: "ENG-12" });
-    expect(page).toEqual({ tickets: [{ id: "i", identifier: "ENG-12", title: "T", description: undefined, url: undefined, priority: undefined, priorityLabel: undefined, branchName: undefined, updatedAt: undefined, state: { id: "s", name: "Todo", type: "unstarted" }, labels: ["bug"], project: undefined, assignee: undefined }], next: "c" });
-  });
-
-  it("tells a refused key apart", async () => {
-    const fetchFn = async () => new Response(JSON.stringify({ errors: [{ message: "Authentication required", extensions: { code: "AUTHENTICATION_ERROR" } }] }), { status: 400 });
-    await expect(new LinearClient("bad", fetchFn as unknown as typeof fetch).viewer()).rejects.toMatchObject({ auth: true });
-  });
-});

@@ -13,6 +13,7 @@ import { ScoutSetup } from "../scouts/ScoutSetup";
 import { ScoutView } from "../scouts/ScoutView";
 import { PuppetmasterView } from "../puppet/PuppetmasterView";
 import { KeysView } from "../KeysView";
+import { LinearView } from "../linear/LinearView";
 
 /** Pages that fill the pane edge to edge (they have their own header and scrolling). */
 const FLUSH = new Set<Route["name"]>(["session", "scout", "assistant"]);
@@ -47,7 +48,9 @@ function Page({ api, route, tick, projects, onChanged }: { api: Api; route: Rout
     case "scouts":
       return <ScoutsHome api={api} />;
     case "puppetmaster":
-      return <PuppetmasterView api={api} projects={projects} />;
+      return <PuppetmasterView api={api} />;
+    case "linear":
+      return <LinearView api={api} projects={projects} />;
     case "keys":
       return <KeysView api={api} />;
     case "scout-new":

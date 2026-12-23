@@ -1,5 +1,5 @@
 /**
- * Puppetmaster: runs coding agents on tickets from an issue tracker (Linear for now). One ticket goes straight
+ * Puppetmaster: runs coding agents on tickets from any issue tracker (Linear is the first). One ticket goes straight
  * to an agent in its own variant; a group is first read by an analyst agent, which finds dependencies and
  * clashes and splits it into workstreams, each implemented in its own variant and pushed when done.
  */
@@ -52,7 +52,7 @@ export interface TicketPage {
   next?: string;
 }
 
-export type PuppetRunStatus = "fetching" | "analyzing" | "running" | "done" | "failed" | "cancelled";
+export type PuppetRunStatus = "starting" | "analyzing" | "running" | "done" | "failed" | "cancelled";
 
 /**
  * starting: its variant is being made · working: the agent is on it · needs-you: the agent stopped without
@@ -85,7 +85,8 @@ export interface PuppetAnalysis {
 
 export interface PuppetRun {
   id: string;
-  source: "linear";
+  /** Where the tickets came from ("linear"). */
+  source: string;
   createdAt: string;
   updatedAt: string;
   /** The project folder (a git repository) the agents work in. */
@@ -104,7 +105,9 @@ export interface PuppetRun {
   workstreams: Workstream[];
 }
 
+/** Assign tickets to Puppetmaster: the source's ticket ids (the daemon fetches them fresh from the source). */
 export interface PuppetRunRequest {
+  source: string;
   ticketIds: string[];
   project: string;
   agent?: string;
@@ -128,5 +131,5 @@ export interface KeyInfo {
   updatedAt: string;
 }
 
-/** The key Puppetmaster reads Linear with. */
+/** The key the Linear integration reads with. */
 export const LINEAR_KEY_ID = "linear";

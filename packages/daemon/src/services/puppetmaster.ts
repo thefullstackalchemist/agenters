@@ -5,23 +5,15 @@
  */
 import fs from "node:fs";
 import { readJson, writeJson, type ChatStreamEvent, type VariantInfo } from "@agenters/core";
-import { LinearClient, Puppetmaster, type PuppetHost } from "@agenters/puppetmaster";
-import { LINEAR_KEY_ID, type PuppetRun } from "@agenters/shared";
+import { Puppetmaster, type PuppetHost } from "@agenters/puppetmaster";
+import type { PuppetRun } from "@agenters/shared";
 import type { DaemonContext } from "../context.js";
 import { git, protectedBranches, pushHead, pushRemote } from "../githost/git.js";
-import { HttpError } from "../http.js";
-import type { KeyVault } from "../keys.js";
 import { beginVariantChat, firstChat } from "./variant-chat.js";
 
 const ANALYSIS_TIMEOUT_MS = 20 * 60_000;
 
 type Ctx = Pick<DaemonContext, "adapters" | "chats" | "variants" | "store" | "log" | "broadcast">;
-
-export function linearClient(keys: KeyVault): LinearClient {
-  const key = keys.value(LINEAR_KEY_ID);
-  if (!key) throw new HttpError(400, "Add your Linear API key first.");
-  return new LinearClient(key);
-}
 
 /** Run a read-only analyst (a scout run: no edits, no shell, nothing saved) and collect its answer. */
 function analyze(ctx: Ctx, o: { project: string; agent: string; prompt: string; instructions: string; signal: AbortSignal }): Promise<string> {
@@ -53,7 +45,7 @@ function analyze(ctx: Ctx, o: { project: string; agent: string; prompt: string; 
   });
 }
 
-export function createPuppetmaster(ctx: Ctx, keys: KeyVault, file: string): Puppetmaster {
+export function createPuppetmaster(ctx: Ctx, file: string): Puppetmaster {
   const variant = (id: string): VariantInfo => {
     const v = ctx.variants.get(id);
     if (!v) throw new Error("The variant is gone.");
@@ -61,7 +53,6 @@ export function createPuppetmaster(ctx: Ctx, keys: KeyVault, file: string): Pupp
   };
   let engine: Puppetmaster;
   const host: PuppetHost = {
-    tickets: (ids) => linearClient(keys).issuesByIds(ids),
     analyze: (o) => analyze(ctx, o),
     branchFree: (project, branch) => git(project, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], 5000).then(() => false, () => true),
     async startWorkstream(o) {

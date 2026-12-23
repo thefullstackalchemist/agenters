@@ -1,0 +1,21 @@
+{
+  "name": "@agenters/linear",
+  "version": "1.6.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Linear, read-only: teams, projects, workflow states and issues over its GraphQL API. Pure fetch; runs anywhere.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agenters/shared": "workspace:*"
+  }
+}

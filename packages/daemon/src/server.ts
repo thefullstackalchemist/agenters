@@ -16,7 +16,9 @@ import { miscRoutes } from "./routes/misc.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { ConnectionsService } from "./githost/service.js";
 import { scoutRoutes } from "./routes/scouts.js";
-import { keyRoutes, linearRoutes, puppetmasterRoutes } from "./routes/puppetmaster.js";
+import { keyRoutes } from "./routes/keys.js";
+import { linearRoutes } from "./routes/linear.js";
+import { puppetmasterRoutes } from "./routes/puppetmaster.js";
 import { createPuppetmaster } from "./services/puppetmaster.js";
 import { KeyVault } from "./keys.js";
 import { patrolRoutes } from "./routes/patrols.js";
@@ -162,7 +164,7 @@ export function createDaemon(opts: DaemonOptions) {
   };
   const ctx: DaemonContext = Object.assign(base, {
     assistant: new AssistantService(base, path.join(paths.home, "assistant.json"), broadcast),
-    puppetmaster: createPuppetmaster(base, keys, path.join(paths.home, "puppetmaster.json")),
+    puppetmaster: createPuppetmaster(base, path.join(paths.home, "puppetmaster.json")),
   });
 
   // ---- history import: once at start, then every minute

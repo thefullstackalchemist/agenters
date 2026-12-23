@@ -92,7 +92,7 @@ describe("puppetmaster (daemon)", () => {
       throw new Error("timed out");
     };
 
-    expect((await call("POST", "/api/puppetmaster/runs", { ticketIds: ["i1"], project })).body.error).toMatch(/Linear API key/);
+    expect((await call("POST", "/api/puppetmaster/runs", { source: "linear", ticketIds: ["i1"], project })).body.error).toMatch(/Linear API key/);
     expect((await call("PUT", "/api/linear/key", { key: "lin_api_test" })).body).toMatchObject({ connected: true, viewer: { name: "Ana" } });
     expect(linearCalls).toEqual(["lin_api_test"]);
     // The key is listed (no value), and another key is shared with agents.
@@ -100,8 +100,10 @@ describe("puppetmaster (daemon)", () => {
     expect(JSON.stringify((await call("GET", "/api/keys")).body)).not.toContain("lin_api_test");
     expect((await call("PUT", "/api/keys", { name: "Stripe", env: "STRIPE_KEY", shared: true, value: "sk_123" })).status).toBe(200);
 
-    expect((await call("POST", "/api/puppetmaster/runs", { ticketIds: ["i1"], project: tmp })).status).toBe(400); // not a repo
-    const run = (await call("POST", "/api/puppetmaster/runs", { ticketIds: ["i1", "i2", "i3"], project, agent: "fake" })).body;
+    expect((await call("POST", "/api/puppetmaster/runs", { source: "linear", ticketIds: ["i1"], project: tmp })).status).toBe(400); // not a repo
+    expect((await call("POST", "/api/puppetmaster/runs", { source: "jira", ticketIds: ["i1"], project })).body.error).toMatch(/Unknown ticket source/);
+    expect((await call("POST", "/api/puppetmaster/runs", { source: "linear", ticketIds: [], project })).body.error).toMatch(/at least one/);
+    const run = (await call("POST", "/api/puppetmaster/runs", { source: "linear", ticketIds: ["i1", "i2", "i3"], project, agent: "fake" })).body;
     expect(run.tickets.map((t: { identifier: string }) => t.identifier)).toEqual(["ENG-1", "ENG-2", "ENG-3"]);
 
     const running = await until(

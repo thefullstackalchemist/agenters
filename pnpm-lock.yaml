@@ -87,6 +87,9 @@ importers:
       '@agenters/core':
         specifier: workspace:*
         version: link:../core
+      '@agenters/linear':
+        specifier: workspace:*
+        version: link:../linear
       '@agenters/puppetmaster':
         specifier: workspace:*
         version: link:../puppetmaster
@@ -130,6 +133,12 @@ importers:
       esbuild:
         specifier: ^0.24.0
         version: 0.24.2
+
+  packages/linear:
+    dependencies:
+      '@agenters/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   packages/puppetmaster:
     dependencies:

@@ -47,8 +47,11 @@ export function TopBar({ api, route, connected }: { api: Api; route: Route; conn
             <circle cx="285" cy="460" r="44" />
           </svg>
         </a>
-        <a href="#/puppetmaster" className={`top-icon puppet-icon ${route.name === "puppetmaster" ? "on" : ""}`} title="Puppetmaster: run agents on Linear tickets" aria-label="Puppetmaster">
+        <a href="#/puppetmaster" className={`top-icon puppet-icon ${route.name === "puppetmaster" ? "on" : ""}`} title="Puppetmaster: agents working on your tickets" aria-label="Puppetmaster">
           <RagdollIcon />
+        </a>
+        <a href="#/linear" className={route.name === "linear" ? "on" : ""}>
+          Linear
         </a>
         <a href="#/activity" className={route.name === "activity" ? "on" : ""}>
           Activity{unread > 0 && <span className="count">{unread > 99 ? "99+" : unread}</span>}

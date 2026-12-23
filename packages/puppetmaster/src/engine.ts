@@ -1,15 +1,25 @@
 /**
- * The Puppetmaster engine: a run takes tickets, plans them (one ticket: as is; a group: through an analyst
+ * The Puppetmaster engine: a run takes tickets (from any tracker: the caller fetches them), plans them (one ticket: as is; a group: through an analyst
  * agent), starts one agent per workstream in its own variant, and when an agent stops, checks its work and
  * pushes the branch. Headless: everything it touches (tracker, agents, variants, git) comes from the host, so
  * the same engine can run in the local daemon or elsewhere.
  */
-import { PUPPET_MAX_TICKETS, type PuppetRun, type PuppetRunRequest, type Ticket, type Workstream } from "@agenters/shared";
+import { PUPPET_MAX_TICKETS, type PuppetRun, type Ticket, type Workstream } from "@agenters/shared";
 import { ANALYST_INSTRUCTIONS, analysisPrompt, implementPrompt, parsePlan, type PlannedWorkstream } from "./plan.js";
 
+/** What a run is asked to do. */
+export interface PuppetStart {
+  /** Where the tickets came from ("linear"), for display. */
+  source: string;
+  tickets: Ticket[];
+  project: string;
+  agent: string;
+  mode?: string;
+  from?: string;
+  push?: boolean;
+}
+
 export interface PuppetHost {
-  /** These tickets from the tracker, in the order given. */
-  tickets(ids: string[]): Promise<Ticket[]>;
   /** Run a read-only analyst agent in the project and resolve with its answer. */
   analyze(opts: { project: string; agent: string; prompt: string; instructions: string; signal: AbortSignal }): Promise<string>;
   /** Whether a new branch of this name can be made in the project. */
@@ -78,7 +88,7 @@ export class Puppetmaster {
   recover() {
     for (const r of this.runs) {
       let changed = false;
-      if (r.status === "fetching" || r.status === "analyzing") {
+      if (r.status === "starting" || r.status === "analyzing") {
         Object.assign(r, { status: "failed", error: "Agenters stopped before the analysis finished. Start the run again." });
         changed = true;
       }
@@ -92,13 +102,18 @@ export class Puppetmaster {
     }
   }
 
-  /** Start a run. Returns once the tickets are fetched; analysis and agents continue in the background. */
-  async start(req: PuppetRunRequest & { agent: string }): Promise<PuppetRun> {
-    const ids = [...new Set(req.ticketIds)];
-    if (!ids.length) throw new PuppetError("Pick at least one ticket.");
-    if (ids.length > PUPPET_MAX_TICKETS) throw new PuppetError(`A run takes up to ${PUPPET_MAX_TICKETS} tickets; you picked ${ids.length}. Split them into smaller groups.`);
-    const tickets = await this.host.tickets(ids);
-    const run: PuppetRun = { id: newId(), source: "linear", createdAt: now(), updatedAt: now(), project: req.project, agent: req.agent, mode: req.mode, from: req.from || undefined, push: req.push !== false, tickets, status: "fetching", workstreams: [] };
+  /** Check a request's tickets before fetching them (the count limit). */
+  static checkCount(n: number) {
+    if (!n) throw new PuppetError("Pick at least one ticket.");
+    if (n > PUPPET_MAX_TICKETS) throw new PuppetError(`A run takes up to ${PUPPET_MAX_TICKETS} tickets; you picked ${n}. Split them into smaller groups.`);
+  }
+
+  /** Start a run. Returns at once; analysis and agents continue in the background. */
+  start(req: PuppetStart): PuppetRun {
+    const seen = new Set<string>();
+    const tickets = req.tickets.filter((t) => !seen.has(t.identifier) && seen.add(t.identifier));
+    Puppetmaster.checkCount(tickets.length);
+    const run: PuppetRun = { id: newId(), source: req.source, createdAt: now(), updatedAt: now(), project: req.project, agent: req.agent, mode: req.mode, from: req.from || undefined, push: req.push !== false, tickets, status: "starting", workstreams: [] };
     this.runs.unshift(run);
     this.update(run);
     void this.plan(run).catch((e: Error) => this.update(run, { status: "failed", error: e.message }));
@@ -246,7 +261,7 @@ export class Puppetmaster {
   remove(runId: string) {
     const run = this.get(runId);
     if (!run) return;
-    if (run.status === "fetching" || run.status === "analyzing" || run.status === "running") throw new PuppetError("Stop the run first.");
+    if (run.status === "starting" || run.status === "analyzing" || run.status === "running") throw new PuppetError("Stop the run first.");
     this.runs = this.runs.filter((r) => r !== run);
     this.store.save(this.runs);
   }
