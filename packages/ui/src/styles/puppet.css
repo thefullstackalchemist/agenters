@@ -113,7 +113,7 @@
 .pm-spinner { flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pm-spin 0.8s linear infinite; }
 @keyframes pm-spin { to { transform: rotate(360deg); } }
 
-.pm-analysis { font-size: 0.84375rem; border-left: 3px solid var(--violet); padding: 0.125rem 0 0.125rem 0.75rem; }
+.pm-analysis { min-width: 0; overflow-wrap: anywhere; font-size: 0.84375rem; border-left: 3px solid var(--violet); padding: 0.125rem 0 0.125rem 0.75rem; }
 .pm-analysis-head { display: flex; align-items: center; gap: 0.375rem; margin-bottom: 0.125rem; }
 .pm-analysis-head .link { margin-left: auto; }
 .pm-analysis p { margin: 0.25rem 0; }
@@ -126,11 +126,14 @@
 .pm-plan { display: grid; gap: 0.75rem; }
 .pm-plan-title-row { font-size: 0.8125rem; margin: 0.25rem 0 0; color: var(--muted); }
 .pm-plan-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.625rem; }
-.pm-plan-card { border: 1px solid var(--border); border-top: 3px solid var(--violet); border-radius: 0.625rem; padding: 0.625rem 0.75rem; background: var(--bg); display: grid; gap: 0.25rem; align-content: start; }
+.pm-plan-card { min-width: 0; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--border); border-top: 3px solid var(--violet); border-radius: 0.625rem; padding: 0.625rem 0.75rem; background: var(--bg); display: grid; gap: 0.25rem; align-content: start; }
 .pm-plan-name { font-weight: 800; font-size: 0.9375rem; border: 1px solid transparent; background: transparent; border-radius: 0.375rem; padding: 0.125rem 0.25rem; margin-left: -0.25rem; color: var(--text); }
 .pm-plan-name:hover, .pm-plan-name:focus { border-color: var(--border); background: var(--surface); }
 .pm-plan-sub { font-size: 0.71875rem; color: var(--muted); font-weight: 700; }
-.pm-plan-notes { font-size: 0.78125rem; color: var(--muted); }
+.pm-plan-notes { font-size: 0.78125rem; color: var(--muted); overflow-wrap: anywhere; }
+.pm-plan-notes.clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; position: relative; }
+.pm-plan-notes .link { display: block; font-size: 0.75rem; margin-top: 0.125rem; }
+.pm-plan-notes.clamped .link { position: absolute; right: 0; bottom: 0; display: inline; background: var(--bg); padding-left: 0.5rem; }
 .pm-plan-card ul { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
 .pm-plan-ticket { display: flex; align-items: center; gap: 0.5rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.3125rem 0.375rem 0.3125rem 0.5rem; font-size: 0.8125rem; }
 .pm-plan-ticket code { flex: none; font-size: 0.71875rem; }
@@ -151,7 +154,7 @@
 .pm-col.needs .pm-col-head { color: var(--amber); }
 .pm-col.review .pm-col-head { color: var(--accent); }
 .pm-col.done .pm-col-head { color: var(--green); }
-.pm-card { text-align: left; border: 1px solid var(--border); background: var(--surface); border-radius: 0.5rem; padding: 0.5rem 0.5625rem; display: grid; gap: 0.25rem; cursor: pointer; font-size: 0.78125rem; color: var(--text); transition: transform 0.12s, box-shadow 0.12s; min-width: 0; }
+.pm-card { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; text-align: left; border: 1px solid var(--border); background: var(--surface); border-radius: 0.5rem; padding: 0.5rem 0.5625rem; display: grid; gap: 0.25rem; cursor: pointer; font-size: 0.78125rem; color: var(--text); transition: transform 0.12s, box-shadow 0.12s; min-width: 0; }
 .pm-card:hover { transform: translateY(-1px); box-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 0.08); }
 .pm-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .pm-card.needs-you { border-left: 3px solid var(--amber); }
@@ -171,7 +174,7 @@
 .pm-test.bad { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
 .pm-test.skip { background: var(--surface-2); color: var(--muted); }
 
-.pm-inspector { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); padding: 0.75rem 0.875rem; display: grid; gap: 0.625rem; font-size: 0.84375rem; position: sticky; top: 0.75rem; animation: pm-slide 0.18s ease-out; }
+.pm-inspector { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); padding: 0.75rem 0.875rem; display: grid; gap: 0.625rem; font-size: 0.84375rem; position: sticky; top: 0.75rem; animation: pm-slide 0.18s ease-out; }
 @keyframes pm-slide { from { opacity: 0; transform: translateX(0.5rem); } }
 .pm-insp-head { display: flex; align-items: center; gap: 0.5rem; }
 .pm-insp-head h3 { flex: 1; margin: 0; font-size: 1rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -253,7 +253,7 @@ function PlanGate({ api, run, onRun, onError }: { api: Api; run: PuppetRun; onRu
               1 worker · {e.tickets.length} ticket{e.tickets.length === 1 ? "" : "s"}
               {e.after?.length ? ` · waits for ${e.after.join(", ")}` : ""}
             </div>
-            {notes.get(e.name) && <div className="pm-plan-notes">{notes.get(e.name)}</div>}
+            {notes.get(e.name) && <Notes text={notes.get(e.name)!} />}
             <ul>
               {e.tickets.map((t) => (
                 <li key={t} className="pm-plan-ticket">
@@ -289,6 +289,22 @@ function PlanGate({ api, run, onRun, onError }: { api: Api; run: PuppetRun; onRu
           Re-plan
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The analyst's notes for a workstream: four lines, the rest on request. */
+function Notes({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 280;
+  return (
+    <div className={`pm-plan-notes ${long && !open ? "clamped" : ""}`}>
+      {text}
+      {long && (
+        <button className="link" onClick={() => setOpen(!open)}>
+          {open ? "Less" : "More"}
+        </button>
+      )}
     </div>
   );
 }
